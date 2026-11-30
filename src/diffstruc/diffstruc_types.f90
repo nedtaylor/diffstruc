@@ -25,12 +25,75 @@ module diffstruc__types
   public :: set_max_recursion_depth, team_size_for, kernel_team
   public :: canonical, constant_node, context_of, live, discard_sources
   public :: context_stats
+  public :: set_operation
 
   public :: operator(+), operator(-), operator(*), operator(/), operator(**)
   public :: sum, mean, spread, unspread, exp, log
 
   integer, parameter :: node_chunk_size = 128
   !! Number of node records allocated per registry chunk.
+
+  ! Operation opcodes for hot graph-traversal dispatch.  The character
+  ! `operation` field is retained for diagnostics and I/O.
+  integer, parameter, public :: op_unknown = -1
+  integer, parameter, public :: op_other = 0
+  integer, parameter, public :: op_none = 1
+  integer, parameter, public :: op_add = 2
+  integer, parameter, public :: op_add_bias = 3
+  integer, parameter, public :: op_subtract = 4
+  integer, parameter, public :: op_subtract_scalar = 5
+  integer, parameter, public :: op_multiply = 6
+  integer, parameter, public :: op_multiply_scalar = 7
+  integer, parameter, public :: op_multiply_real2d = 8
+  integer, parameter, public :: op_multiply_logical = 9
+  integer, parameter, public :: op_divide = 10
+  integer, parameter, public :: op_divide_scalar = 11
+  integer, parameter, public :: op_divide_real1d = 12
+  integer, parameter, public :: op_scalar_divide = 13
+  integer, parameter, public :: op_power = 14
+  integer, parameter, public :: op_power_scalar = 15
+  integer, parameter, public :: op_scalar_power = 16
+  integer, parameter, public :: op_negate = 17
+  integer, parameter, public :: op_exp = 18
+  integer, parameter, public :: op_log = 19
+  integer, parameter, public :: op_log10 = 20
+  integer, parameter, public :: op_sin = 21
+  integer, parameter, public :: op_cos = 22
+  integer, parameter, public :: op_tan = 23
+  integer, parameter, public :: op_tanh = 24
+  integer, parameter, public :: op_tanh_reverse = 25
+  integer, parameter, public :: op_abs = 26
+  integer, parameter, public :: op_sqrt = 27
+  integer, parameter, public :: op_sigmoid = 28
+  integer, parameter, public :: op_squared = 29
+  integer, parameter, public :: op_cubed = 30
+  integer, parameter, public :: op_gaussian = 31
+  integer, parameter, public :: op_sum_array = 32
+  integer, parameter, public :: op_sum_all_array = 33
+  integer, parameter, public :: op_sum_and_pad_array = 34
+  integer, parameter, public :: op_mean_array = 35
+  integer, parameter, public :: op_mean_all_array = 36
+  integer, parameter, public :: op_max = 37
+  integer, parameter, public :: op_max_scalar = 38
+  integer, parameter, public :: op_matmul = 39
+  integer, parameter, public :: op_matmul_scalar = 40
+  integer, parameter, public :: op_outer_product = 41
+  integer, parameter, public :: op_dot_product = 42
+  integer, parameter, public :: op_transpose = 43
+  integer, parameter, public :: op_concat = 44
+  integer, parameter, public :: op_slice_left = 45
+  integer, parameter, public :: op_slice_right = 46
+  integer, parameter, public :: op_reshape = 47
+  integer, parameter, public :: op_spread = 48
+  integer, parameter, public :: op_unspread = 49
+  integer, parameter, public :: op_index = 50
+  integer, parameter, public :: op_pack_indices = 51
+  integer, parameter, public :: op_pack_mask = 52
+  integer, parameter, public :: op_unpack_indices = 53
+  integer, parameter, public :: op_unpack_mask = 54
+  integer, parameter, public :: op_merge = 55
+  integer, parameter, public :: op_merge_scalar = 56
+  integer, parameter, public :: op_sign = 57
 
 
 !-------------------------------------------------------------------------------
@@ -187,6 +250,8 @@ module diffstruc__types
      !! Right operand of the operation
      character(len=32) :: operation = 'none'
      !! Name of the operation that produced this node
+     integer :: operation_id = op_none
+     !! Opcode of the operation for hot dispatch
      logical :: temporary_flag = .true.
      !! Context-owned storage of the temporary flag
      logical, pointer :: is_temporary => null()
@@ -954,6 +1019,14 @@ module diffstruc__types
        real(real32), dimension(:,:), intent(in) :: values
        type(array_type), pointer :: node
      end function constant_node
+  end interface
+
+  interface
+     pure module subroutine set_operation(node, name)
+       !! Set a node's operation name and matching opcode.
+       class(array_type), intent(inout) :: node
+       character(len=*), intent(in) :: name
+     end subroutine set_operation
   end interface
 
   type(array_context_type) :: default_context = array_context_type()

@@ -582,7 +582,7 @@ contains
     node%allocated = .false.
     node%requires_grad = .false.
     node%value_partial_ok = .false.
-    node%operation = 'none'
+    call set_operation(node, 'none')
     node%temporary_flag = .true.
     node%is_temporary => node%temporary_flag
     node%visit_tag = 0

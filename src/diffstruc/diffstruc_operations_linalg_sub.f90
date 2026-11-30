@@ -1,7 +1,7 @@
 submodule(diffstruc__operations_linalg) diffstruc__operations_linalg_sub
   !! Submodule containing implementations of linear algebra operations
   use coreutils, only: stop_program
-  use diffstruc__types, only: canonical, constant_node
+  use diffstruc__types, only: canonical, constant_node, set_operation
 
 #ifdef USE_BLAS
   interface
@@ -101,7 +101,7 @@ contains
     if(a%requires_grad .or. b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'matmul'
+       call set_operation(c, 'matmul')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -144,7 +144,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'matmul_scalar'
+       call set_operation(c, 'matmul_scalar')
        c%left_operand => canonical(a)
     end if
     c%right_operand => constant_node(a, reshape(b, [size(b,1)*size(b,2), 1]))
@@ -187,7 +187,7 @@ contains
     if(b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = b%is_forward
-       c%operation = 'matmul_scalar'
+       call set_operation(c, 'matmul_scalar')
        c%right_operand => canonical(b)
     end if
     c%left_operand => constant_node(b, reshape(a, [size(a,1)*size(a,2), 1]))
@@ -650,7 +650,7 @@ contains
     if(a%requires_grad .or. b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'outer_product'
+       call set_operation(c, 'outer_product')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -727,7 +727,7 @@ contains
     if(a%requires_grad .or. b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'dot_product'
+       call set_operation(c, 'dot_product')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -832,7 +832,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'transpose'
+       call set_operation(c, 'transpose')
        c%left_operand => canonical(a)
     end if
   end function transpose_array

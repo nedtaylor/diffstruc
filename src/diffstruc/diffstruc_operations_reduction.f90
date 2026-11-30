@@ -2,6 +2,7 @@ module diffstruc__operations_reduction
   !! This module contains reduction operations for the diffstruc library.
   use coreutils, only: real32, stop_program
   use diffstruc__types, only: canonical, constant_node, array_type, get_partial, &
+       set_operation, &
        operator(+), operator(-), operator(*), operator(**)
   implicit none
 
@@ -73,7 +74,7 @@ contains
     if(a%requires_grad .or. b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'max'
+       call set_operation(c, 'max')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -94,7 +95,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'max_scalar'
+       call set_operation(c, 'max_scalar')
        c%left_operand => canonical(a)
     end if
   end function max_scalar
