@@ -106,7 +106,7 @@ contains
     type(array_type) :: output
     type(array_type), pointer :: ptr
 
-    ptr => upstream_grad * (abs( this%val - this%left_operand%val ) .lt. 1.E-6_real32)
+    ptr => upstream_grad * ( this%left_operand%val .ge. this%val )
     output = ptr
   end function get_partial_max_left
 !-------------------------------------------------------------------------------
@@ -117,7 +117,7 @@ contains
     type(array_type) :: output
     type(array_type), pointer :: ptr
 
-    ptr => upstream_grad * (abs( this%val - this%right_operand%val ) .lt. 1.E-6_real32)
+    ptr => upstream_grad * ( this%right_operand%val .ge. this%val )
     output = ptr
   end function get_partial_max_right
 !-------------------------------------------------------------------------------
@@ -127,11 +127,18 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    where( abs( this%val - this%left_operand%val ) .lt. 1.E-6_real32 )
-       output = upstream_grad
-    elsewhere
-       output = 0._real32
-    end where
+    integer :: i, s
+
+    do s = 1, size(output, 2)
+       !$omp simd
+       do i = 1, size(output, 1)
+          if(this%left_operand%val(i,s) .ge. this%val(i,s))then
+             output(i,s) = upstream_grad(i,s)
+          else
+             output(i,s) = 0._real32
+          end if
+       end do
+    end do
 
   end subroutine get_partial_max_left_val
 !-------------------------------------------------------------------------------
@@ -141,11 +148,18 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    where( abs( this%val - this%right_operand%val ) .lt. 1.E-6_real32 )
-       output = upstream_grad
-    elsewhere
-       output = 0._real32
-    end where
+    integer :: i, s
+
+    do s = 1, size(output, 2)
+       !$omp simd
+       do i = 1, size(output, 1)
+          if(this%right_operand%val(i,s) .ge. this%val(i,s))then
+             output(i,s) = upstream_grad(i,s)
+          else
+             output(i,s) = 0._real32
+          end if
+       end do
+    end do
 
   end subroutine get_partial_max_right_val
 !###############################################################################
