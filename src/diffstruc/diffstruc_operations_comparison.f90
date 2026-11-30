@@ -2,6 +2,7 @@ module diffstruc__operations_comparison
   !! This module contains comparison operations for the diffstruc library.
   use coreutils, only: real32, stop_program
   use diffstruc__types, only: canonical, constant_node, array_type, get_partial, &
+       set_operation, &
        operator(+), operator(-), operator(*), operator(**)
   implicit none
 
@@ -126,7 +127,7 @@ contains
     if(tsource%requires_grad.or. fsource%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = tsource%is_forward .or. fsource%is_forward
-       c%operation = 'merge'
+       call set_operation(c, 'merge')
        c%left_operand => canonical(tsource)
        c%right_operand => canonical(fsource)
     end if
@@ -164,7 +165,7 @@ contains
     if(tsource%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = tsource%is_forward
-       c%operation = 'merge_scalar'
+       call set_operation(c, 'merge_scalar')
        c%left_operand => canonical(tsource)
     end if
   end function merge_scalar
@@ -228,7 +229,7 @@ contains
     if(tsource%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = tsource%is_forward
-       c%operation = 'merge'
+       call set_operation(c, 'merge')
        c%left_operand => canonical(tsource)
     end if
   end function merge_real2d

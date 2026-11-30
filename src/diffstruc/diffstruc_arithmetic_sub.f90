@@ -39,7 +39,7 @@ contains
     if(a%requires_grad .or. b%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'add'
+       call set_operation(c, 'add')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -60,7 +60,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'add'
+       call set_operation(c, 'add')
        c%left_operand => canonical(a)
     end if
   end function add_real2d
@@ -94,7 +94,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'add'
+       call set_operation(c, 'add')
        c%left_operand => canonical(a)
     end if
   end function add_real1d
@@ -124,7 +124,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'add'
+       call set_operation(c, 'add')
        c%left_operand => canonical(a)
     end if
   end function add_scalar
@@ -227,7 +227,7 @@ contains
     if(a%requires_grad .or. b%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'subtract'
+       call set_operation(c, 'subtract')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -255,7 +255,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'subtract_scalar'
+       call set_operation(c, 'subtract_scalar')
        c%left_operand => canonical(a)
     end if
   end function subtract_real2d
@@ -279,7 +279,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'subtract_scalar'
+       call set_operation(c, 'subtract_scalar')
        c%left_operand => canonical(a)
     end if
   end function subtract_real1d
@@ -299,7 +299,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'subtract_scalar'
+       call set_operation(c, 'subtract_scalar')
        c%left_operand => canonical(a)
     end if
   end function subtract_scalar
@@ -315,7 +315,7 @@ contains
     c%val = a + c%val
 
     if(b%requires_grad)then
-       c%operation = 'subtract_scalar'
+       call set_operation(c, 'subtract_scalar')
     end if
   end function scalar_subtract
 !-------------------------------------------------------------------------------
@@ -333,7 +333,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'negate'
+       call set_operation(c, 'negate')
        c%left_operand => canonical(a)
     end if
   end function negate_array
@@ -453,7 +453,7 @@ contains
     if(a%requires_grad .or. b%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'multiply'
+       call set_operation(c, 'multiply')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -480,7 +480,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'multiply_real2d'
+       call set_operation(c, 'multiply_real2d')
        c%left_operand => canonical(a)
     end if
     c%right_operand => constant_node(a, b)
@@ -522,7 +522,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'multiply_scalar'
+       call set_operation(c, 'multiply_scalar')
        c%left_operand => canonical(a)
     end if
     c%right_operand => constant_node(a, reshape([scalar], [1, 1]))
@@ -565,7 +565,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'multiply_logical'
+       call set_operation(c, 'multiply_logical')
        c%left_operand => canonical(a)
     end if
 
@@ -815,7 +815,7 @@ contains
     if(a%requires_grad .or. b%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'divide'
+       call set_operation(c, 'divide')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -844,7 +844,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'divide_scalar'
+       call set_operation(c, 'divide_scalar')
        c%left_operand => canonical(a)
     end if
     c%right_operand => constant_node(a, reshape([scalar], [1, 1]))
@@ -865,7 +865,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'scalar_divide'
+       call set_operation(c, 'scalar_divide')
        c%right_operand => canonical(a)
     end if
     c%left_operand => constant_node(a, reshape([scalar], [1, 1]))
@@ -893,7 +893,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'divide_real1d'
+       call set_operation(c, 'divide_real1d')
        c%left_operand => canonical(a)
     end if
     c%right_operand => constant_node(a, reshape(b, [1, size(b)]))
@@ -1033,7 +1033,7 @@ contains
     if(a%requires_grad .or. b%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'power'
+       call set_operation(c, 'power')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -1062,7 +1062,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'power_scalar'
+       call set_operation(c, 'power_scalar')
        c%left_operand => canonical(a)
     end if
     c%right_operand => constant_node(a, reshape([scalar], [1, 1]))
@@ -1092,7 +1092,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'scalar_power'
+       call set_operation(c, 'scalar_power')
        c%right_operand => canonical(a)
     end if
     c%left_operand => constant_node(a, reshape([scalar], [1, 1]))

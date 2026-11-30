@@ -14,6 +14,88 @@ contains
 
 
 !###############################################################################
+  pure module subroutine set_operation(node, name)
+    !! Set a node's operation name and matching opcode.
+    implicit none
+
+    class(array_type), intent(inout) :: node
+    character(len=*), intent(in) :: name
+
+    node%operation = name
+    node%operation_id = operation_id_from_name(name)
+  end subroutine set_operation
+!-------------------------------------------------------------------------------
+  pure integer function operation_id_from_name(name) result(op)
+    !! Map an operation name to its integer opcode.
+    implicit none
+
+    character(len=*), intent(in) :: name
+
+    select case(trim(name))
+    case('none');                 op = op_none
+    case('add');                  op = op_add
+    case('add_bias');             op = op_add_bias
+    case('subtract');             op = op_subtract
+    case('subtract_scalar');      op = op_subtract_scalar
+    case('multiply');             op = op_multiply
+    case('multiply_scalar');      op = op_multiply_scalar
+    case('multiply_real2d');      op = op_multiply_real2d
+    case('multiply_logical');     op = op_multiply_logical
+    case('divide');               op = op_divide
+    case('divide_scalar');        op = op_divide_scalar
+    case('divide_real1d');        op = op_divide_real1d
+    case('scalar_divide');        op = op_scalar_divide
+    case('power');                op = op_power
+    case('power_scalar');         op = op_power_scalar
+    case('scalar_power');         op = op_scalar_power
+    case('negate');               op = op_negate
+    case('exp');                  op = op_exp
+    case('log');                  op = op_log
+    case('log10');                op = op_log10
+    case('sin');                  op = op_sin
+    case('cos');                  op = op_cos
+    case('tan');                  op = op_tan
+    case('tanh');                 op = op_tanh
+    case('tanh_reverse');         op = op_tanh_reverse
+    case('abs');                  op = op_abs
+    case('sqrt');                 op = op_sqrt
+    case('sigmoid');              op = op_sigmoid
+    case('squared');              op = op_squared
+    case('cubed');                op = op_cubed
+    case('gaussian');             op = op_gaussian
+    case('sum_array');            op = op_sum_array
+    case('sum_all_array');        op = op_sum_all_array
+    case('sum_and_pad_array');    op = op_sum_and_pad_array
+    case('mean_array');           op = op_mean_array
+    case('mean_all_array');       op = op_mean_all_array
+    case('max');                  op = op_max
+    case('max_scalar');           op = op_max_scalar
+    case('matmul');               op = op_matmul
+    case('matmul_scalar');        op = op_matmul_scalar
+    case('outer_product');        op = op_outer_product
+    case('dot_product');          op = op_dot_product
+    case('transpose');            op = op_transpose
+    case('concat');               op = op_concat
+    case('slice_left');           op = op_slice_left
+    case('slice_right');          op = op_slice_right
+    case('reshape');              op = op_reshape
+    case('spread');               op = op_spread
+    case('unspread');             op = op_unspread
+    case('index');                op = op_index
+    case('pack_indices');         op = op_pack_indices
+    case('pack_mask');            op = op_pack_mask
+    case('unpack_indices');       op = op_unpack_indices
+    case('unpack_mask');          op = op_unpack_mask
+    case('merge');                op = op_merge
+    case('merge_scalar');         op = op_merge_scalar
+    case('sign');                 op = op_sign
+    case default;                 op = op_other
+    end select
+  end function operation_id_from_name
+!###############################################################################
+
+
+!###############################################################################
   integer function next_visit(node) result(tag)
     !! Issues the next traversal stamp of a node's context.
     type(array_type), intent(in) :: node
@@ -270,7 +352,7 @@ contains
        if(has_left .and. has_left_partial) then
           left_is_variable = .true.
           left_tmp => forward_over_reverse(node%left_operand, variable, depth)
-          if(trim(node%operation) == 'add') then
+          if(node%operation_id == op_add) then
              left_deriv => left_tmp
           else if(has_right_partial .and. .not. has_right) then
              left_deriv => partial_node(node, left_tmp, 2)
@@ -282,7 +364,7 @@ contains
        if(has_right .and. has_right_partial) then
           right_is_variable = .true.
           right_tmp => forward_over_reverse(node%right_operand, variable, depth)
-          if(trim(node%operation) == 'add') then
+          if(node%operation_id == op_add) then
              right_deriv => right_tmp
           else
              right_deriv => partial_node(node, right_tmp, 2)
@@ -383,7 +465,7 @@ contains
        grad%is_scalar = node%is_scalar
        grad%is_sample_dependent = node%is_sample_dependent
        grad%requires_grad = .true.
-       grad%operation = 'none'
+       call set_operation(grad, 'none')
        if(allocated(node%indices)) then
           allocate(grad%indices(size(node%indices)))
           grad%indices = node%indices
@@ -488,19 +570,19 @@ contains
     handled = .false.
     if(n_samples <= 1) return
     if(.not. associated(child)) return
-    if(trim(child%operation) /= 'add') return
+    if(child%operation_id /= op_add) return
     if(allocated(child%direction)) return
-    select case(trim(node%operation))
-    case('tanh')
+    select case(node%operation_id)
+    case(op_tanh)
        op = 1
        basis => node%val
-    case('squared')
+    case(op_squared)
        op = 2
        basis => child%val
-    case('exp')
+    case(op_exp)
        op = 3
        basis => node%val
-    case('negate')
+    case(op_negate)
        op = 4
        basis => node%val
     case default
@@ -513,14 +595,14 @@ contains
     nullify(mult, other)
     mult_left = .true.
     if(associated(child%left_operand)) then
-       if(trim(child%left_operand%operation) == 'multiply') then
+       if(child%left_operand%operation_id == op_multiply) then
           mult => child%left_operand
           other => child%right_operand
        end if
     end if
     if(.not. associated(mult)) then
        if(associated(child%right_operand)) then
-          if(trim(child%right_operand%operation) == 'multiply') then
+          if(child%right_operand%operation_id == op_multiply) then
              mult => child%right_operand
              other => child%left_operand
              mult_left = .false.
@@ -867,13 +949,13 @@ contains
        value_ok = associated(node%get_partial_right_val)
        sum_ok = associated(node%get_partial_right_val_sum)
     end if
-    value_ok = value_ok .and. (has_value_partial(node%operation) .or. &
+    value_ok = value_ok .and. (has_value_partial(node%operation_id) .or. &
          node%value_partial_ok)
     ! The sum-reduced partials of matmul write a vector of the operand's
     ! element count, which is exactly the layout a non-sample-dependent operand
     ! needs; they are usable even though the full value partial is not.
-    sum_ok = sum_ok .and. (has_value_partial(node%operation) .or. &
-         node%value_partial_ok .or. has_sum_partial(node%operation))
+    sum_ok = sum_ok .and. (has_value_partial(node%operation_id) .or. &
+         node%value_partial_ok .or. has_sum_partial(node%operation_id))
 #ifdef DIFFSTRUC_SLOW_REVERSE
     ! Benchmark reference path: the pre-optimisation engine, which built a
     ! derivative node for every partial instead of evaluating values directly.
@@ -888,8 +970,8 @@ contains
 #ifndef DIFFSTRUC_SLOW_REVERSE
     if(present(uniform)) then
        if(uniform .and. .not. has_direction .and. present(uvalue)) then
-          select case(trim(node%operation))
-          case('sum_all_array')
+          select case(node%operation_id)
+          case(op_sum_all_array)
              if(is_variable(child)) then
                 child%grad => ensure_gradient(ctx, child, 1)
                 if(child%grad%phase /= state%accumulate_phase) then
@@ -905,7 +987,7 @@ contains
                      .true., uvalue)
              end if
              return
-          case('tanh', 'squared', 'exp', 'negate')
+          case(op_tanh, op_squared, op_exp, op_negate)
              ! A unary node whose operand is `multiply(w, d) + other` with a
              ! broadcast `w` is the common chain shape. Evaluate the unary
              ! partial, the multiply partial and both reductions in one pass.
@@ -915,8 +997,8 @@ contains
              if(done) return
 #endif
              pval => acquire_scratch(ctx, [n_elem, n_samples])
-             select case(trim(node%operation))
-             case('tanh')
+             select case(node%operation_id)
+             case(op_tanh)
                 do s = 1, n_samples
                    !$omp simd
                    do i = 1, n_elem
@@ -924,7 +1006,7 @@ contains
                            (1.0_real32 - node%val(i,s) * node%val(i,s))
                    end do
                 end do
-             case('squared')
+             case(op_squared)
                 ! The derivative of x*x is 2*x, i.e. twice the *operand* value.
                 nleft => node%left_operand
                 do s = 1, n_samples
@@ -933,7 +1015,7 @@ contains
                       pval(i,s) = uvalue * nleft%val(i,s) * 2.0_real32
                    end do
                 end do
-             case('exp')
+             case(op_exp)
                 do s = 1, n_samples
                    !$omp simd
                    do i = 1, n_elem
@@ -978,8 +1060,8 @@ contains
     ! Addition passes the upstream gradient through unchanged, so the operand
     ! can consume it directly: no partial buffer is needed at all.
 #ifndef DIFFSTRUC_SLOW_REVERSE
-    if(trim(node%operation) == 'add' .or. &
-         (side == 1 .and. trim(node%operation) == 'add_bias')) then
+    if(node%operation_id == op_add .or. &
+         (side == 1 .and. node%operation_id == op_add_bias)) then
        if(has_direction .or. (.not. child%is_sample_dependent .and. &
             n_samples > 1)) then
           ! fall through to the buffered value path, which scales the values
@@ -1157,12 +1239,12 @@ contains
 
 
 !###############################################################################
-  pure logical function has_sum_partial(operation)
+  pure logical function has_sum_partial(op)
     !! Whether a sum-reduced value partial is available for the operation.
-    character(len=*), intent(in) :: operation
+    integer, intent(in) :: op
 
-    select case(trim(operation))
-    case('matmul', 'matmul_scalar')
+    select case(op)
+    case(op_matmul, op_matmul_scalar)
        has_sum_partial = .true.
     case default
        has_sum_partial = .false.
@@ -1172,20 +1254,21 @@ contains
 
 
 !###############################################################################
-  pure logical function has_value_partial(operation)
+  pure logical function has_value_partial(op)
     !! Whether a value-level partial derivative is available and matches the
     !! operand's storage layout for the given operation.
-    character(len=*), intent(in) :: operation
-    !! Operation name of the node
+    integer, intent(in) :: op
+    !! Opcode of the node
 
-    select case(trim(operation))
-    case('add', 'subtract', 'negate', 'multiply', 'divide', 'power', &
-         'power_scalar', 'scalar_power', 'exp', 'log', 'sin', 'cos', 'tan', &
-         'tanh', 'abs', 'sqrt', 'sigmoid', 'squared', 'cubed', 'log10', &
-         'gaussian', 'sum_array', 'sum_all_array', 'mean_array', &
-         'mean_all_array', 'multiply_scalar', 'multiply_real2d', &
-         'multiply_logical', 'divide_scalar', 'divide_real1d', &
-         'scalar_divide', 'subtract_scalar', 'max', 'max_scalar')
+    select case(op)
+    case(op_add, op_subtract, op_negate, op_multiply, op_divide, op_power, &
+         op_power_scalar, op_scalar_power, op_exp, op_log, op_sin, op_cos, &
+         op_tan, op_tanh, op_abs, op_sqrt, op_sigmoid, op_squared, op_cubed, &
+         op_log10, op_gaussian, op_sum_array, op_sum_all_array, &
+         op_mean_array, op_mean_all_array, op_multiply_scalar, &
+         op_multiply_real2d, op_multiply_logical, op_divide_scalar, &
+         op_divide_real1d, op_scalar_divide, op_subtract_scalar, op_max, &
+         op_max_scalar)
        has_value_partial = .true.
     case default
        has_value_partial = .false.
@@ -1219,7 +1302,7 @@ contains
     grad%is_scalar = node%is_scalar
     grad%is_sample_dependent = node%is_sample_dependent
     grad%requires_grad = .not. node%is_scalar
-    grad%operation = 'none'
+    call set_operation(grad, 'none')
     grad%val = 0.0_real32
     node%grad => grad
   end function ensure_gradient
@@ -2044,7 +2127,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'sum_array'
+       call set_operation(c, 'sum_array')
        c%left_operand => canonical(a)
     end if
   end function sum_array
@@ -2136,7 +2219,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'sum_all_array'
+       call set_operation(c, 'sum_all_array')
        c%left_operand => canonical(a)
     end if
   end function sum_all_array
@@ -2217,7 +2300,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'sum_and_pad_array'
+       call set_operation(c, 'sum_and_pad_array')
        c%left_operand => canonical(a)
     end if
   end function sum_and_pad_array
@@ -2294,7 +2377,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'mean_array'
+       call set_operation(c, 'mean_array')
        c%left_operand => canonical(a)
     end if
   end function mean_array
@@ -2375,7 +2458,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'mean_all_array'
+       call set_operation(c, 'mean_all_array')
        c%left_operand => canonical(a)
     end if
   end function mean_all_array
@@ -2447,7 +2530,7 @@ contains
     if(source%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = source%is_forward
-       c%operation = 'spread'
+       call set_operation(c, 'spread')
        c%left_operand => canonical(source)
     end if
   end function spread_array
@@ -2505,7 +2588,7 @@ contains
     if(source%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = source%is_forward
-       c%operation = 'unspread'
+       call set_operation(c, 'unspread')
        c%left_operand => canonical(source)
     end if
   end function unspread_array

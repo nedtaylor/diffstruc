@@ -2,6 +2,7 @@ module diffstruc__operations_trig
   !! This module contains trigonometric operations for the diffstruc library.
   use coreutils, only: real32
   use diffstruc__types, only: canonical, constant_node, array_type, get_partial, &
+       set_operation, &
        operator(+), operator(-), operator(*), operator(/), operator(**)
   implicit none
 
@@ -43,7 +44,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'sin'
+       call set_operation(c, 'sin')
        c%left_operand => canonical(a)
     end if
   end function sin_array
@@ -89,7 +90,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'cos'
+       call set_operation(c, 'cos')
        c%left_operand => canonical(a)
     end if
   end function cos_array
@@ -135,7 +136,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'tan'
+       call set_operation(c, 'tan')
        c%left_operand => canonical(a)
     end if
   end function tan_array

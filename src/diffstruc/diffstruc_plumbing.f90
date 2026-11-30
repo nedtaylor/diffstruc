@@ -133,6 +133,7 @@ contains
     this%requires_grad = node%requires_grad
     this%value_partial_ok = node%value_partial_ok
     this%operation = node%operation
+    this%operation_id = node%operation_id
     this%is_temporary => node%is_temporary
     this%visit_tag = node%visit_tag
     if(allocated(node%shape)) this%shape = node%shape
@@ -200,6 +201,7 @@ contains
     dst%requires_grad = src%requires_grad
     dst%value_partial_ok = src%value_partial_ok
     dst%operation = src%operation
+    dst%operation_id = src%operation_id
     dst%is_temporary = src%is_temporary
     dst%visit_tag = 0
 
@@ -274,7 +276,7 @@ contains
     grad%is_scalar = node%is_scalar
     grad%is_sample_dependent = node%is_sample_dependent
     grad%requires_grad = .not. node%is_scalar
-    grad%operation = 'none'
+    call set_operation(grad, 'none')
     grad%val = 0.0_real32
     if(allocated(node%indices)) grad%indices = node%indices
     node%grad => grad
@@ -301,7 +303,7 @@ contains
     node%is_sample_dependent = .false.
     node%is_scalar = size(values) == 1
     node%requires_grad = .false.
-    node%operation = 'none'
+    call set_operation(node, 'none')
   end function constant_node
 !###############################################################################
 
@@ -620,7 +622,7 @@ contains
     node%is_scalar = this%is_scalar
     node%is_sample_dependent = this%is_sample_dependent
     node%is_forward = this%is_forward
-    node%operation = 'none'
+    call set_operation(node, 'none')
     result_ptr => node
   end function create_result_array
 !###############################################################################
@@ -781,7 +783,7 @@ contains
        node%get_partial_right_val => null()
        node%get_partial_left_val_sum => null()
        node%get_partial_right_val_sum => null()
-       node%operation = 'none'
+       call set_operation(node, 'none')
        call bind_handle(this, node)
     end if
   end subroutine detach

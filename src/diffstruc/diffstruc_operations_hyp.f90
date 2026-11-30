@@ -2,7 +2,8 @@ module diffstruc__operations_hyp
   !! This module contains hyperbolic operations for the diffstruc library.
   use coreutils, only: real32
   use diffstruc__types, only: canonical, constant_node, array_type, get_partial, &
-       team_size_for, operator(+), operator(-), operator(*), operator(**)
+       team_size_for, set_operation, &
+       operator(+), operator(-), operator(*), operator(**)
   implicit none
 
 
@@ -60,7 +61,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'tanh'
+       call set_operation(c, 'tanh')
        c%left_operand => canonical(a)
     end if
   end function tanhf_array
@@ -106,7 +107,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'tanh'
+       call set_operation(c, 'tanh')
        c%left_operand => canonical(a)
     end if
   end function tanh_array
@@ -187,7 +188,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'tanh_reverse'
+       call set_operation(c, 'tanh_reverse')
        c%left_operand => canonical(a)
     end if
   end function tanh_reverse_array

@@ -2,6 +2,7 @@ submodule(diffstruc__operations_maths) diffstruc__operations_maths_sub
   !! Submodule containing implementations of maths operations.
   use coreutils, only: pi
   use diffstruc__types, only: canonical, constant_node, team_size_for, &
+       set_operation, &
        operator(+), operator(-), operator(*), operator(/), operator(**), exp
 
   real(real32), parameter :: inv_log10 = 1.0_real32 / log(10._real32)
@@ -23,7 +24,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'abs'
+       call set_operation(c, 'abs')
        c%left_operand => canonical(a)
     end if
   end function abs_array
@@ -65,7 +66,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'sqrt'
+       call set_operation(c, 'sqrt')
        c%left_operand => canonical(a)
     end if
   end function sqrt_array
@@ -108,7 +109,7 @@ contains
 
     ! if(array%requires_grad) then
     !    c%requires_grad = .true.
-    !    c%operation = 'sign'
+    !    call set_operation(c, 'sign')
     !    c%left_operand => canonical(array)
     ! end if
   end function sign_array
@@ -130,7 +131,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'sigmoid'
+       call set_operation(c, 'sigmoid')
        c%left_operand => canonical(a)
     end if
   end function sigmoid_array
@@ -180,7 +181,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'gaussian'
+       call set_operation(c, 'gaussian')
        c%left_operand => canonical(a)
     end if
     allocate(b_array)
@@ -247,7 +248,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'log10'
+       call set_operation(c, 'log10')
        c%left_operand => canonical(a)
     end if
   end function log10_array
@@ -305,7 +306,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'squared'
+       call set_operation(c, 'squared')
        c%left_operand => canonical(a)
     end if
   end function squared_array
@@ -382,7 +383,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'cubed'
+       call set_operation(c, 'cubed')
        c%left_operand => canonical(a)
     end if
   end function cubed_array

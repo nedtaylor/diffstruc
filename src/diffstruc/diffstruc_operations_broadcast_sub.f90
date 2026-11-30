@@ -1,7 +1,7 @@
 submodule(diffstruc__operations_broadcast) diffstruc__operations_broadcast_sub
   !! Submodule containing implementations of broadcast operations
   use coreutils, only: stop_program
-  use diffstruc__types, only: canonical, constant_node
+  use diffstruc__types, only: canonical, constant_node, set_operation
 
 
 contains
@@ -82,7 +82,7 @@ contains
     if(a%requires_grad .or. b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'concat'
+       call set_operation(c, 'concat')
        c%left_operand => canonical(a)
        c%right_operand => canonical(b)
     end if
@@ -178,7 +178,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'slice_left'
+       call set_operation(c, 'slice_left')
        c%left_operand => canonical(a)
     end if
   end function slice_left_array
@@ -220,7 +220,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'slice_right'
+       call set_operation(c, 'slice_right')
        c%left_operand => canonical(a)
     end if
   end function slice_right_array
@@ -286,7 +286,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'index'
+       call set_operation(c, 'index')
        c%left_operand => canonical(a)
     end if
   end function index_array
@@ -338,7 +338,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'index'
+       call set_operation(c, 'index')
        c%left_operand => canonical(a)
     end if
   end function reverse_index_array
@@ -420,7 +420,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'pack_mask'
+       call set_operation(c, 'pack_mask')
        c%left_operand => canonical(a)
     end if
   end function pack_mask_array
@@ -526,7 +526,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'unpack_mask'
+       call set_operation(c, 'unpack_mask')
        c%left_operand => canonical(a)
     end if
   end function unpack_mask_array
@@ -587,7 +587,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'pack_indices'
+       call set_operation(c, 'pack_indices')
        c%left_operand => canonical(a)
     end if
   end function pack_indices_array
@@ -668,7 +668,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'unpack_indices'
+       call set_operation(c, 'unpack_indices')
        c%left_operand => canonical(a)
     end if
   end function unpack_indices_array
@@ -707,7 +707,7 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'reshape'
+       call set_operation(c, 'reshape')
        c%left_operand => canonical(a)
     end if
   end function reshape_array
