@@ -162,6 +162,16 @@ module diffstruc__types
      !! Traversal stamp counter (was a module global)
      integer :: accumulate_phase = 0
      !! Reverse-pass tag; the first contribution of a pass overwrites
+     integer, allocatable :: reverse_remaining(:)
+     !! Per-slot count of reverse contributions still outstanding
+     integer, allocatable :: reverse_stamp(:)
+     !! Per-slot pass tag for the reverse work entries
+     logical, allocatable :: reverse_shared(:)
+     !! Per-slot flag: the node has more than one consumer
+     logical, allocatable :: reverse_owned(:)
+     !! Per-slot flag: the temporary accumulator was created this pass
+     logical :: reverse_shared_mode = .false.
+     !! Whether the current reverse pass defers shared nodes
      logical :: scratch_nodes_created = .false.
      !! Whether the current backward pass built transient graph nodes
      integer :: max_recursion_depth = diffstruc__default_max_recursion_depth
