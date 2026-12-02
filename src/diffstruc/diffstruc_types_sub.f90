@@ -224,10 +224,37 @@ contains
     type(array_type), pointer :: node
 
     node => live(this)
+    if(allocated(node%directions)) deallocate(node%directions)
     if(allocated(node%direction)) deallocate(node%direction)
     allocate(node%direction(size(direction)))
     node%direction = direction
   end subroutine set_direction
+!###############################################################################
+
+
+!###############################################################################
+  module subroutine set_directions(this, directions)
+    !! Sets multiple forward-mode seed directions of a variable.
+    class(array_type), intent(inout) :: this
+    !! Variable to seed
+    real(real32), dimension(:,:), intent(in) :: directions
+    !! Seed matrix (element, direction)
+
+    ! Local variables
+    type(array_type), pointer :: node
+
+    node => live(this)
+    if(size(directions, 1) /= node%size) then
+       call stop_program('set_directions: first dimension must match array size')
+    end if
+    if(size(directions, 2) < 1) then
+       call stop_program('set_directions: at least one direction is required')
+    end if
+    if(allocated(node%direction)) deallocate(node%direction)
+    if(allocated(node%directions)) deallocate(node%directions)
+    allocate(node%directions(size(directions, 1), size(directions, 2)))
+    node%directions = directions
+  end subroutine set_directions
 !###############################################################################
 
 
@@ -268,6 +295,8 @@ contains
     ! Local variables
     integer :: depth, visit
     type(array_type), pointer :: node
+    type(array_context_type) :: ctx
+    type(context_state), pointer :: state
 
     nullify(output)
     if(.not. variable%requires_grad) then
@@ -276,7 +305,11 @@ contains
     end if
     node => canonical(this)
     if(associated(node)) then
-       call checkpoint_context(context_of_node(node))
+       ctx = context_of_node(node)
+       state => context_state_of(ctx)
+       call checkpoint_context(ctx)
+       call prepare_forward_cache(state, max(1, state%n_chunks * node_chunk_size))
+       state%forward_cache_gen = state%forward_cache_gen + 1
     end if
     depth = 0
     output => forward_over_reverse(this, variable, depth)
@@ -296,6 +329,226 @@ contains
 
 
 !###############################################################################
+  module function grad_forward_multi(this, variable) result(outputs)
+    !! Forward-mode differentiation for multiple seed directions.
+    class(array_type), intent(inout) :: this
+    !! Array to differentiate
+    type(array_type), intent(in) :: variable
+    !! Variable to differentiate with respect to
+    type(array_type), dimension(:), allocatable :: outputs
+    !! One derivative per seed direction
+
+    ! Local variables
+    integer :: depth, visit, ndir, d
+    type(array_type), pointer :: node, variable_node, out_node
+
+    if(.not. variable%requires_grad) then
+       call print_warning('Variable does not require grad in forward mode')
+       allocate(outputs(0))
+       return
+    end if
+
+    ! Seed directions live on the context-owned variable record; handles are
+    ! only views, so inspect the record rather than the handle copy.
+    variable_node => live(variable)
+    if(allocated(variable_node%directions)) then
+       ndir = size(variable_node%directions, 2)
+       if(size(variable_node%directions, 1) /= variable_node%size) then
+          call stop_program('grad_forward_multi: direction length mismatch')
+       end if
+    else if(allocated(variable_node%direction)) then
+       ndir = 1
+    else
+       call stop_program('grad_forward_multi: variable has no direction(s)')
+       allocate(outputs(0))
+       return
+    end if
+
+    node => canonical(this)
+    if(associated(node)) call checkpoint_context(context_of_node(node))
+    depth = 0
+    call forward_over_reverse_multi(this, variable, ndir, depth, outputs)
+    if(associated(node) .and. allocated(outputs)) then
+       visit = next_visit(node)
+       do d = 1, size(outputs)
+          out_node => canonical(outputs(d))
+          if(associated(out_node)) then
+             out_node%is_forward = .true.
+             call mark_graph(out_node, visit)
+          end if
+          outputs(d)%is_forward = .true.
+       end do
+       call sweep_region(context_of_node(node), visit)
+    end if
+    if(associated(node)) then
+       node%requires_grad = .true.
+       call bind_handle(this, node)
+    end if
+  end function grad_forward_multi
+!###############################################################################
+
+
+!###############################################################################
+  recursive subroutine forward_over_reverse_multi(this, variable, ndir, depth, outputs)
+    !! Recursive multi-direction forward-mode traversal.
+    type(array_type), intent(inout) :: this
+    !! Node being differentiated
+    type(array_type), intent(in) :: variable
+    !! Variable to differentiate with respect to
+    integer, intent(in) :: ndir
+    !! Number of seed directions
+    integer, intent(inout) :: depth
+    !! Current recursion depth
+    type(array_type), dimension(:), allocatable, intent(out) :: outputs
+    !! One derivative per direction
+
+    ! Local variables
+    type(array_type), pointer :: node, left_deriv, right_deriv, out_node
+    type(array_type), dimension(:), allocatable :: left_multi, right_multi
+    logical :: was_forward, left_is_variable, right_is_variable
+    logical :: has_left, has_right, has_left_partial, has_right_partial
+    integer :: d, s, i, n_elem, n_samples
+
+    allocate(outputs(ndir))
+    depth = depth + 1
+    node => live(this)
+    if(depth > recursion_limit(this)) then
+       write(error_unit, '(A,I0)') 'MAX RECURSION DEPTH REACHED ', depth
+       do d = 1, ndir
+          out_node => zero_clone(node)
+          call outputs(d)%assign_shallow(out_node)
+       end do
+       return
+    end if
+
+    was_forward = node%is_forward
+    node%is_forward = .true.
+    has_left = associated(node%left_operand)
+    has_right = associated(node%right_operand)
+
+    if(same_node(this, variable)) then
+       do d = 1, ndir
+          out_node => clone_handle(node)
+          out_node%is_temporary = .true.
+          out_node%requires_grad = .false.
+          out_node%grad => null()
+          if(allocated(out_node%direction)) deallocate(out_node%direction)
+          if(allocated(out_node%directions)) deallocate(out_node%directions)
+          n_elem = size(out_node%val, 1)
+          n_samples = size(out_node%val, 2)
+          if(allocated(node%directions)) then
+             do concurrent(s = 1:n_samples, i = 1:n_elem)
+                out_node%val(i, s) = node%directions(i, d)
+             end do
+          else
+             do concurrent(s = 1:n_samples, i = 1:n_elem)
+                out_node%val(i, s) = node%direction(i)
+             end do
+          end if
+          call outputs(d)%assign_shallow(out_node)
+       end do
+
+    else if(has_left .or. has_right) then
+       has_left_partial = associated(node%get_partial_left)
+       has_right_partial = associated(node%get_partial_right)
+       left_is_variable = .false.
+       right_is_variable = .false.
+
+       if(has_left .and. has_left_partial) then
+          left_is_variable = .true.
+          call forward_over_reverse_multi(node%left_operand, variable, ndir, depth, &
+               left_multi)
+       end if
+       if(has_right .and. has_right_partial) then
+          right_is_variable = .true.
+          call forward_over_reverse_multi(node%right_operand, variable, ndir, depth, &
+               right_multi)
+       end if
+
+       do d = 1, ndir
+          nullify(left_deriv, right_deriv)
+          if(left_is_variable) then
+             if(node%operation_id == op_add) then
+                left_deriv => left_multi(d)%canonical()
+             else if(has_right_partial .and. .not. has_right) then
+                left_deriv => partial_node(node, left_multi(d), 2)
+             else
+                left_deriv => partial_node(node, left_multi(d), 1)
+             end if
+          end if
+          if(right_is_variable) then
+             if(node%operation_id == op_add) then
+                right_deriv => right_multi(d)%canonical()
+             else
+                right_deriv => partial_node(node, right_multi(d), 2)
+             end if
+          end if
+
+          if(left_is_variable .and. right_is_variable) then
+             out_node => left_deriv + right_deriv
+          else if(left_is_variable) then
+             out_node => left_deriv
+          else if(right_is_variable) then
+             out_node => right_deriv
+          else
+             out_node => zero_clone(node)
+          end if
+          call outputs(d)%assign_shallow(out_node)
+       end do
+
+    else
+       do d = 1, ndir
+          out_node => zero_clone(node)
+          call outputs(d)%assign_shallow(out_node)
+       end do
+    end if
+
+    node%is_forward = was_forward
+    do d = 1, ndir
+       out_node => canonical(outputs(d))
+       if(associated(out_node)) then
+          out_node%is_forward = .true.
+          outputs(d)%is_forward = .true.
+       end if
+    end do
+  end subroutine forward_over_reverse_multi
+!###############################################################################
+
+
+!###############################################################################
+  function zero_clone(node) result(zero)
+    !! Creates a temporary zero derivative node.
+    type(array_type), intent(in) :: node
+    type(array_type), pointer :: zero
+
+    zero => clone_handle(node)
+    zero%is_temporary = .true.
+    zero%requires_grad = .false.
+    zero%grad => null()
+    if(allocated(zero%direction)) deallocate(zero%direction)
+    if(allocated(zero%directions)) deallocate(zero%directions)
+    zero%val = 0.0_real32
+  end function zero_clone
+!###############################################################################
+
+
+!###############################################################################
+  subroutine prepare_forward_cache(state, capacity)
+    !! Allocates the slot-indexed single-direction forward cache.
+    type(context_state), intent(inout) :: state
+    integer, intent(in) :: capacity
+
+    if(capacity <= 0) return
+    if(allocated(state%forward_cache)) then
+       if(size(state%forward_cache) >= capacity) return
+       deallocate(state%forward_cache)
+    end if
+    allocate(state%forward_cache(capacity))
+  end subroutine prepare_forward_cache
+!###############################################################################
+
+
+!###############################################################################
   recursive function forward_over_reverse(this, variable, depth) result(output)
     !! Recursive forward-mode traversal of the computation graph.
     type(array_type), intent(inout) :: this
@@ -310,9 +563,11 @@ contains
     ! Local variables
     type(array_type), pointer :: node, left_deriv, right_deriv
     type(array_type), pointer :: left_tmp, right_tmp
+    type(array_context_type) :: ctx
+    type(context_state), pointer :: state
     logical :: was_forward, left_is_variable, right_is_variable
     logical :: has_left, has_right, has_left_partial, has_right_partial
-    integer :: s, i, n_elem, n_samples
+    integer :: s, i, n_elem, n_samples, slot
 
     depth = depth + 1
     if(depth > recursion_limit(this)) then
@@ -322,6 +577,20 @@ contains
     end if
 
     node => live(this)
+    slot = node%slot
+    ctx = context_of_node(node)
+    state => context_state_of(ctx)
+    if(slot > 0 .and. allocated(state%forward_cache)) then
+       if(slot <= size(state%forward_cache)) then
+          if(state%forward_cache(slot)%gen == state%forward_cache_gen) then
+             if(associated(state%forward_cache(slot)%node)) then
+                output => state%forward_cache(slot)%node
+                return
+             end if
+          end if
+       end if
+    end if
+
     was_forward = node%is_forward
     node%is_forward = .true.
     has_left = associated(node%left_operand)
@@ -394,7 +663,15 @@ contains
     end if
 
     node%is_forward = was_forward
-    if(associated(output)) output%is_forward = .true.
+    if(associated(output)) then
+       output%is_forward = .true.
+       if(slot > 0 .and. allocated(state%forward_cache)) then
+          if(slot <= size(state%forward_cache)) then
+             state%forward_cache(slot)%node => output
+             state%forward_cache(slot)%gen = state%forward_cache_gen
+          end if
+       end if
+    end if
   end function forward_over_reverse
 !###############################################################################
 

@@ -136,6 +136,12 @@ module diffstruc__types
      integer, dimension(2) :: array_shape = 0
   end type cached_value
 
+  type :: forward_cache_entry
+     !! One memoised single-direction forward derivative.
+     type(array_type), pointer :: node => null()
+     integer :: gen = 0
+  end type forward_cache_entry
+
   integer, parameter :: value_cache_size = 256
   !! Number of released value buffers a context keeps for reuse.
 
@@ -172,6 +178,10 @@ module diffstruc__types
      !! Per-slot flag: the temporary accumulator was created this pass
      logical :: reverse_shared_mode = .false.
      !! Whether the current reverse pass defers shared nodes
+     type(forward_cache_entry), dimension(:), allocatable :: forward_cache
+     !! Memoised single-direction forward derivatives, indexed by slot
+     integer :: forward_cache_gen = 0
+     !! Current forward-pass generation tag
      logical :: scratch_nodes_created = .false.
      !! Whether the current backward pass built transient graph nodes
      integer :: max_recursion_depth = diffstruc__default_max_recursion_depth
@@ -275,6 +285,8 @@ module diffstruc__types
      !! contribution in a backward pass and added to afterwards
      real(real32), dimension(:), allocatable :: direction
      !! Forward-mode seed direction (context-owned)
+     real(real32), dimension(:,:), allocatable :: directions
+     !! Forward-mode seed directions (element, direction; context-owned)
 
      procedure(get_partial), pass(this), pointer :: get_partial_left => null()
      !! Partial derivative with respect to the left operand
@@ -314,12 +326,16 @@ module diffstruc__types
      !! Updates the logical shape of the array
      procedure, pass(this) :: set_direction
      !! Sets the forward-mode seed direction of a variable
+     procedure, pass(this) :: set_directions
+     !! Sets multiple forward-mode seed directions of a variable
      procedure, pass(this) :: set_requires_grad
      !! Marks the array as an independent variable
      procedure, pass(this) :: grad_reverse
      !! Reverse-mode: accumulates gradients with respect to all inputs
      procedure, pass(this) :: grad_forward
      !! Forward-mode: derivative with respect to a variable
+     procedure, pass(this) :: grad_forward_multi
+     !! Forward-mode: derivatives for multiple seed directions
      procedure, pass(this) :: zero_grad
      !! Zeroes this array's gradient
      procedure, pass(this) :: zero_all_grads
@@ -469,6 +485,12 @@ module diffstruc__types
        type(array_type), pointer :: output
      end function grad_forward
 
+     module function grad_forward_multi(this, variable) result(outputs)
+       class(array_type), intent(inout) :: this
+       type(array_type), intent(in) :: variable
+       type(array_type), dimension(:), allocatable :: outputs
+     end function grad_forward_multi
+
      module subroutine grad_reverse(this, reset_graph)
        class(array_type), intent(inout) :: this
        logical, intent(in), optional :: reset_graph
@@ -546,6 +568,11 @@ module diffstruc__types
        class(array_type), intent(inout) :: this
        real(real32), dimension(:), intent(in) :: direction
      end subroutine set_direction
+
+     module subroutine set_directions(this, directions)
+       class(array_type), intent(inout) :: this
+       real(real32), dimension(:,:), intent(in) :: directions
+     end subroutine set_directions
   end interface
 
   interface

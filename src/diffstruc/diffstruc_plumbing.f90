@@ -142,6 +142,7 @@ contains
     if(allocated(node%adj_ja)) this%adj_ja = node%adj_ja
     if(allocated(node%mask)) this%mask = node%mask
     if(allocated(node%direction)) this%direction = node%direction
+    if(allocated(node%directions)) this%directions = node%directions
     this%grad => node%grad
     this%left_operand => node%left_operand
     this%right_operand => node%right_operand
@@ -219,6 +220,7 @@ contains
     if(allocated(src%adj_ja)) dst%adj_ja = src%adj_ja
     if(allocated(src%mask)) dst%mask = src%mask
     if(allocated(src%direction)) dst%direction = src%direction
+    if(allocated(src%directions)) dst%directions = src%directions
 
     dst%left_operand => src%left_operand
     dst%right_operand => src%right_operand
@@ -440,6 +442,7 @@ contains
     if(allocated(this%adj_ja)) deallocate(this%adj_ja)
     if(allocated(this%mask)) deallocate(this%mask)
     if(allocated(this%direction)) deallocate(this%direction)
+    if(allocated(this%directions)) deallocate(this%directions)
     this%val => null()
     this%grad => null()
     this%left_operand => null()
