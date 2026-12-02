@@ -442,6 +442,7 @@ contains
     type(array_context_type) :: ctx
     type(context_state), pointer :: state
     integer :: visit
+    logical :: has_sharing
 
     node => live(this)
     if(present(reset_graph)) then
@@ -449,10 +450,19 @@ contains
     end if
     ctx = context_of_node(node)
     state => context_state_of(ctx)
+
     ! A fresh pass tag makes the first contribution to each accumulator
     ! overwrite it, so existing gradient contents are irrelevant: no zeroing
     ! sweep and no read-modify-write of the gradient arrays is needed.
     state%accumulate_phase = state%accumulate_phase + 1
+
+    ! Count how many contributions each reachable node will receive. If no
+    ! node is shared, the existing eager walk is used unchanged.
+    call prepare_reverse_work(state, max(1, state%n_chunks * node_chunk_size))
+    visit = next_visit(node)
+    has_sharing = .false.
+    call collect_reverse_nodes(node, visit, state, has_sharing)
+    state%reverse_shared_mode = has_sharing
     state%scratch_nodes_created = .false.
 #ifdef DIFFSTRUC_SLOW_REVERSE
     call zero_variable_grads(node, state%accumulate_phase)
@@ -480,6 +490,7 @@ contains
     else
        call reverse_accumulate(node, node%grad%val, 0)
     end if
+    state%reverse_shared_mode = .false.
 
     ! Release every record the backward pass created that is not part of the
     ! value graph. Only the records issued since the checkpoint are scanned, so
@@ -518,6 +529,155 @@ contains
     call accumulate_side(node, node%left_operand, 1, upstream, depth, uniform, uvalue)
     call accumulate_side(node, node%right_operand, 2, upstream, depth, uniform, uvalue)
   end subroutine reverse_accumulate
+!###############################################################################
+
+
+!###############################################################################
+  subroutine prepare_reverse_work(state, capacity)
+    !! Allocates the slot-indexed reverse-pass work arrays.
+    type(context_state), intent(inout) :: state
+    integer, intent(in) :: capacity
+
+    if(capacity <= 0) return
+    if(allocated(state%reverse_remaining)) then
+       if(size(state%reverse_remaining) >= capacity) return
+       deallocate(state%reverse_remaining)
+       deallocate(state%reverse_stamp)
+       deallocate(state%reverse_shared)
+       deallocate(state%reverse_owned)
+    end if
+    allocate(state%reverse_remaining(capacity))
+    allocate(state%reverse_stamp(capacity))
+    allocate(state%reverse_shared(capacity))
+    allocate(state%reverse_owned(capacity))
+    state%reverse_stamp = 0
+  end subroutine prepare_reverse_work
+!###############################################################################
+
+
+!###############################################################################
+  recursive subroutine collect_reverse_nodes(node, visit, state, has_sharing)
+    !! Collects reachable propagation nodes and their consumer counts.
+    type(array_type), intent(inout), target :: node
+    integer, intent(in) :: visit
+    type(context_state), intent(inout) :: state
+    logical, intent(inout) :: has_sharing
+
+    if(node%visit_tag == visit) return
+    node%visit_tag = visit
+    if(associated(node%left_operand)) then
+       if(node%left_operand%requires_grad) then
+          call note_reverse_child(state, node%left_operand, has_sharing)
+          call collect_reverse_nodes(node%left_operand, visit, state, has_sharing)
+       end if
+    end if
+    if(associated(node%right_operand)) then
+       if(node%right_operand%requires_grad) then
+          call note_reverse_child(state, node%right_operand, has_sharing)
+          call collect_reverse_nodes(node%right_operand, visit, state, has_sharing)
+       end if
+    end if
+  end subroutine collect_reverse_nodes
+!###############################################################################
+
+
+!###############################################################################
+  subroutine note_reverse_child(state, child, has_sharing)
+    !! Counts one consumer edge to a child node.
+    type(context_state), intent(inout) :: state
+    type(array_type), pointer, intent(in) :: child
+    logical, intent(inout) :: has_sharing
+    integer :: slot
+
+    if(.not. associated(child)) return
+    if(.not. child%requires_grad) return
+    if(.not. allocated(state%reverse_remaining)) return
+    if(.not. allocated(state%reverse_stamp)) return
+    slot = child%slot
+    if(slot <= 0 .or. slot > size(state%reverse_remaining)) return
+    if(state%reverse_stamp(slot) /= state%accumulate_phase) then
+       state%reverse_stamp(slot) = state%accumulate_phase
+       state%reverse_remaining(slot) = 0
+       state%reverse_shared(slot) = .false.
+       state%reverse_owned(slot) = .false.
+    end if
+    state%reverse_remaining(slot) = state%reverse_remaining(slot) + 1
+    if(state%reverse_remaining(slot) > 1) then
+       state%reverse_shared(slot) = .true.
+       has_sharing = .true.
+    end if
+  end subroutine note_reverse_child
+!###############################################################################
+
+
+!###############################################################################
+  logical function is_shared_child(state, child) result(shared)
+    !! Whether a child is deferred until all its consumers contribute.
+    type(context_state), intent(in) :: state
+    type(array_type), intent(in) :: child
+
+    shared = .false.
+    if(.not. state%reverse_shared_mode) return
+    if(.not. allocated(state%reverse_shared)) return
+    if(.not. allocated(state%reverse_stamp)) return
+    if(child%slot <= 0 .or. child%slot > size(state%reverse_shared)) return
+    if(state%reverse_stamp(child%slot) /= state%accumulate_phase) return
+    shared = state%reverse_shared(child%slot)
+  end function is_shared_child
+!###############################################################################
+
+
+!###############################################################################
+  subroutine ensure_shared_accumulator(ctx, state, child, n_samples)
+    !! Creates the temporary accumulator of a shared non-variable node.
+    type(array_context_type), intent(in) :: ctx
+    type(context_state), intent(inout) :: state
+    type(array_type), intent(inout), target :: child
+    integer, intent(in) :: n_samples
+    logical :: existed
+
+    existed = associated(child%grad)
+    child%grad => ensure_gradient(ctx, child, n_samples)
+    if(.not. existed) then
+       child%grad%requires_grad = .false.
+       if(child%slot > 0 .and. child%slot <= size(state%reverse_owned)) &
+            state%reverse_owned(child%slot) = .true.
+    end if
+  end subroutine ensure_shared_accumulator
+!###############################################################################
+
+
+!###############################################################################
+  subroutine finish_shared_child(ctx, state, child, depth)
+    !! Decrements a shared child's remaining count and propagates it once.
+    type(array_context_type), intent(in) :: ctx
+    type(context_state), intent(inout) :: state
+    type(array_type), intent(inout), target :: child
+    integer, intent(in) :: depth
+    integer :: slot
+    logical :: owned
+
+    slot = child%slot
+    if(.not. allocated(state%reverse_remaining)) return
+    if(.not. allocated(state%reverse_stamp)) return
+    if(slot <= 0 .or. slot > size(state%reverse_remaining)) return
+    if(state%reverse_stamp(slot) /= state%accumulate_phase) return
+    state%reverse_remaining(slot) = state%reverse_remaining(slot) - 1
+    if(state%reverse_remaining(slot) > 0) return
+    if(associated(child%grad)) then
+       if(associated(child%left_operand) .or. &
+            associated(child%right_operand)) then
+          call reverse_accumulate(child, child%grad%val, depth + 1)
+       end if
+    end if
+    owned = .false.
+    if(slot <= size(state%reverse_owned)) owned = state%reverse_owned(slot)
+    if(owned .and. associated(child%grad)) then
+       call release_node(ctx, child%grad, recycle=.true.)
+       child%grad => null()
+       state%reverse_owned(slot) = .false.
+    end if
+  end subroutine finish_shared_child
 !###############################################################################
 
 
@@ -930,6 +1090,7 @@ contains
     real(real32), dimension(:), allocatable :: column
     integer :: i, n_elem, ncols, n_samples, s, nth
     logical :: has_direction, value_ok, sum_ok, needs_recurse, done
+    logical :: shared, accum
 
     if(.not. associated(child)) return
     if(.not. child%requires_grad) return
@@ -941,6 +1102,8 @@ contains
          associated(child%right_operand)
     ctx = context_of_node(child)
     state => context_state_of(ctx)
+    shared = .not. is_variable(child) .and. is_shared_child(state, child)
+    accum = is_variable(child) .or. shared
 
     if(side == 1) then
        value_ok = associated(node%get_partial_left_val)
@@ -972,8 +1135,12 @@ contains
        if(uniform .and. .not. has_direction .and. present(uvalue)) then
           select case(node%operation_id)
           case(op_sum_all_array)
-             if(is_variable(child)) then
-                child%grad => ensure_gradient(ctx, child, 1)
+             if(accum) then
+                if(shared) then
+                   call ensure_shared_accumulator(ctx, state, child, 1)
+                else
+                   child%grad => ensure_gradient(ctx, child, 1)
+                end if
                 if(child%grad%phase /= state%accumulate_phase) then
                    child%grad%val(:, 1) = uvalue * real(n_samples, real32)
                    child%grad%phase = state%accumulate_phase
@@ -982,7 +1149,9 @@ contains
                         uvalue * real(n_samples, real32)
                 end if
              end if
-             if(needs_recurse) then
+             if(shared) then
+                call finish_shared_child(ctx, state, child, depth)
+             else if(needs_recurse) then
                 call reverse_accumulate(child, upstream, depth + 1, &
                      .true., uvalue)
              end if
@@ -992,9 +1161,13 @@ contains
              ! broadcast `w` is the common chain shape. Evaluate the unary
              ! partial, the multiply partial and both reductions in one pass.
 #ifndef DIFFSTRUC_NO_FUSE
-             call fuse_uniform_unary(node, child, uvalue, n_elem, n_samples, &
-                  depth, done)
-             if(done) return
+             ! The fused kernel recurses directly into its operands, so it is
+             ! only safe when no shared node needs deferred propagation.
+             if(.not. state%reverse_shared_mode) then
+                call fuse_uniform_unary(node, child, uvalue, n_elem, n_samples, &
+                     depth, done)
+                if(done) return
+             end if
 #endif
              pval => acquire_scratch(ctx, [n_elem, n_samples])
              select case(node%operation_id)
@@ -1031,23 +1204,39 @@ contains
                 end do
              end select
              if(child%is_sample_dependent .and. n_samples > 1) then
-                if(is_variable(child)) then
-                   child%grad => ensure_gradient(ctx, child, n_samples)
+                if(accum) then
+                   if(shared) then
+                      call ensure_shared_accumulator(ctx, state, child, n_samples)
+                   else
+                      child%grad => ensure_gradient(ctx, child, n_samples)
+                   end if
                    call add_to_gradient(state%accumulate_phase, child%grad, pval)
                 end if
-                if(needs_recurse) call reverse_accumulate(child, pval, depth + 1)
+                if(shared) then
+                   call finish_shared_child(ctx, state, child, depth)
+                else if(needs_recurse) then
+                   call reverse_accumulate(child, pval, depth + 1)
+                end if
              else
                 allocate(column(n_elem))
                 column = sum(pval, dim=2)
-                if(is_variable(child)) then
-                   child%grad => ensure_gradient(ctx, child, 1)
+                if(accum) then
+                   if(shared) then
+                      call ensure_shared_accumulator(ctx, state, child, 1)
+                   else
+                      child%grad => ensure_gradient(ctx, child, 1)
+                   end if
                    call add_to_gradient( &
                         state%accumulate_phase, child%grad, &
                         reshape(column, [n_elem, 1]) &
                    )
                 end if
-                if(needs_recurse) call reverse_accumulate(child, &
-                     reshape(column, [n_elem, 1]), depth + 1)
+                if(shared) then
+                   call finish_shared_child(ctx, state, child, depth)
+                else if(needs_recurse) then
+                   call reverse_accumulate(child, &
+                        reshape(column, [n_elem, 1]), depth + 1)
+                end if
                 deallocate(column)
              end if
              call release_scratch(ctx, pval)
@@ -1066,8 +1255,13 @@ contains
             n_samples > 1)) then
           ! fall through to the buffered value path, which scales the values
        else
-          if(is_variable(child)) then
-             child%grad => ensure_gradient(ctx, child, max(1, n_samples))
+          if(accum) then
+             if(shared) then
+                call ensure_shared_accumulator(ctx, state, child, &
+                     max(1, n_samples))
+             else
+                child%grad => ensure_gradient(ctx, child, max(1, n_samples))
+             end if
              if(child%grad%phase /= state%accumulate_phase) then
                 ncols = min(n_samples, size(child%grad%store, 2))
                 do s = 1, ncols
@@ -1081,7 +1275,11 @@ contains
                 call add_to_gradient(state%accumulate_phase, child%grad, upstream)
              end if
           end if
-          if(needs_recurse) call reverse_accumulate(child, upstream, depth + 1)
+          if(shared) then
+             call finish_shared_child(ctx, state, child, depth)
+          else if(needs_recurse) then
+             call reverse_accumulate(child, upstream, depth + 1)
+          end if
           return
        end if
     end if
@@ -1091,8 +1289,12 @@ contains
     if(sum_ok .and. .not. has_direction .and. n_samples > 1 .and. &
          .not. child%is_sample_dependent) then
 #ifndef DIFFSTRUC_SLOW_REVERSE
-       if(is_variable(child)) then
-          child%grad => ensure_gradient(ctx, child, 1)
+       if(accum) then
+          if(shared) then
+             call ensure_shared_accumulator(ctx, state, child, 1)
+          else
+             child%grad => ensure_gradient(ctx, child, 1)
+          end if
           if(child%grad%phase /= state%accumulate_phase) then
              ! First contribution of the pass: write it straight into the
              ! accumulator instead of buffering and adding.
@@ -1102,6 +1304,10 @@ contains
                 call node%get_partial_right_val_sum(upstream, child%grad%val(:, 1))
              end if
              child%grad%phase = state%accumulate_phase
+             if(shared) then
+                call finish_shared_child(ctx, state, child, depth)
+                return
+             end if
              if(needs_recurse) call reverse_accumulate(child, &
                   spread(child%grad%val(:, 1), 2, 1), depth + 1)
              return
@@ -1114,8 +1320,13 @@ contains
        else
           call node%get_partial_right_val_sum(upstream, reduced(:, 1))
        end if
-       if(is_variable(child)) &
+       if(accum) &
             call add_to_gradient(state%accumulate_phase, child%grad, reduced)
+       if(shared) then
+          call finish_shared_child(ctx, state, child, depth)
+          call release_scratch(ctx, reduced)
+          return
+       end if
        if(needs_recurse) call reverse_accumulate(child, reduced, depth + 1)
        call release_scratch(ctx, reduced)
        return
@@ -1127,8 +1338,13 @@ contains
        ! right width can be written straight into the accumulator, which saves
        ! a buffer and a separate add pass.
 #ifndef DIFFSTRUC_SLOW_REVERSE
-       if(is_variable(child)) then
-          child%grad => ensure_gradient(ctx, child, max(1, n_samples))
+       if(accum) then
+          if(shared) then
+             call ensure_shared_accumulator(ctx, state, child, &
+                  max(1, n_samples))
+          else
+             child%grad => ensure_gradient(ctx, child, max(1, n_samples))
+          end if
           if(child%grad%phase /= state%accumulate_phase .and. &
                n_samples == size(child%grad%val, 2)) then
              if(side == 1) then
@@ -1142,6 +1358,10 @@ contains
                 end do
              end if
              child%grad%phase = state%accumulate_phase
+             if(shared) then
+                call finish_shared_child(ctx, state, child, depth)
+                return
+             end if
              if(needs_recurse) call reverse_accumulate(child, &
                   child%grad%val, depth + 1)
              return
@@ -1160,22 +1380,38 @@ contains
           end do
        end if
        if(child%is_sample_dependent .and. n_samples > 1) then
-          if(is_variable(child)) then
-             child%grad => ensure_gradient(ctx, child, n_samples)
+          if(accum) then
+             if(shared) then
+                call ensure_shared_accumulator(ctx, state, child, n_samples)
+             else
+                child%grad => ensure_gradient(ctx, child, n_samples)
+             end if
              call add_to_gradient(state%accumulate_phase, child%grad, pval)
           end if
-          if(needs_recurse) call reverse_accumulate(child, pval, depth + 1)
+          if(shared) then
+             call finish_shared_child(ctx, state, child, depth)
+          else if(needs_recurse) then
+             call reverse_accumulate(child, pval, depth + 1)
+          end if
        else
           allocate(column(n_elem))
           column = sum(pval, dim=2)
-          if(is_variable(child)) then
-             child%grad => ensure_gradient(ctx, child, 1)
+          if(accum) then
+             if(shared) then
+                call ensure_shared_accumulator(ctx, state, child, 1)
+             else
+                child%grad => ensure_gradient(ctx, child, 1)
+             end if
              call add_to_gradient( &
                   state%accumulate_phase, child%grad, reshape(column, [n_elem, 1]) &
              )
           end if
-          if(needs_recurse) call reverse_accumulate(child, &
-               reshape(column, [n_elem, 1]), depth + 1)
+          if(shared) then
+             call finish_shared_child(ctx, state, child, depth)
+          else if(needs_recurse) then
+             call reverse_accumulate(child, &
+                  reshape(column, [n_elem, 1]), depth + 1)
+          end if
           deallocate(column)
        end if
        call release_scratch(ctx, pval)
@@ -1193,7 +1429,10 @@ contains
     end if
     pval => null()
     if(associated(tmp%val)) pval => tmp%val
-    if(.not. associated(pval)) return
+    if(.not. associated(pval)) then
+       if(shared) call finish_shared_child(ctx, state, child, depth)
+       return
+    end if
 
     if(size(pval, 1) /= child%size) then
        allocate(partial(child%size, n_samples))
@@ -1215,14 +1454,26 @@ contains
     n_elem = size(partial, 1)
     n_samples = size(partial, 2)
     if(child%is_sample_dependent .and. n_samples > 1) then
-       if(is_variable(child)) then
-          child%grad => ensure_gradient(ctx, child, n_samples)
+       if(accum) then
+          if(shared) then
+             call ensure_shared_accumulator(ctx, state, child, n_samples)
+          else
+             child%grad => ensure_gradient(ctx, child, n_samples)
+          end if
           call add_to_gradient(state%accumulate_phase, child%grad, partial)
        end if
-       if(needs_recurse) call reverse_accumulate(child, partial, depth + 1)
+       if(shared) then
+          call finish_shared_child(ctx, state, child, depth)
+       else if(needs_recurse) then
+          call reverse_accumulate(child, partial, depth + 1)
+       end if
     else
-       if(is_variable(child)) then
-          child%grad => ensure_gradient(ctx, child, 1)
+       if(accum) then
+          if(shared) then
+             call ensure_shared_accumulator(ctx, state, child, 1)
+          else
+             child%grad => ensure_gradient(ctx, child, 1)
+          end if
           allocate(column(n_elem))
           column = sum(partial, dim=2)
           call add_to_gradient( &
@@ -1230,7 +1481,9 @@ contains
           )
           deallocate(column)
        end if
-       if(needs_recurse) then
+       if(shared) then
+          call finish_shared_child(ctx, state, child, depth)
+       else if(needs_recurse) then
           partial = spread(sum(partial, dim=2), 2, 1)
           call reverse_accumulate(child, partial, depth + 1)
        end if
@@ -1797,11 +2050,15 @@ contains
     ! Local variables
     type(array_type), pointer :: node
     type(array_context_type) :: ctx
+    type(context_state), pointer :: state
     integer, allocatable :: map(:)
 
     node => live(this)
     ctx = context_of(this)
-    allocate(map(max(1, node%id)))
+    state => context_state_of(ctx)
+    ! Index by registry slot, not by id: slots are bounded by the chunk store,
+    ! while ids grow monotonically over the context's whole lifetime.
+    allocate(map(max(1, state%n_chunks * node_chunk_size)))
     map = 0
     output_ptr => copy_node(node, ctx, map)
 
@@ -1814,12 +2071,13 @@ contains
       type(array_type), pointer :: copy
 
       if(is_variable(source)) then
-         copy => ctx_find(ctx, source%id)
+         ! Independent inputs live in the same context, so share the record.
+         copy => source
          return
       end if
-      if(source%id > 0 .and. source%id <= size(map)) then
-         if(map(source%id) > 0) then
-            copy => ctx_find(ctx, map(source%id))
+      if(source%slot > 0 .and. source%slot <= size(map)) then
+         if(map(source%slot) > 0) then
+            copy => slot_node(ctx, map(source%slot))
             return
          end if
       end if
@@ -1829,7 +2087,8 @@ contains
       ! caller keeps it, so its records must not look like owned outputs when
       ! the graph is released.
       copy%is_temporary = .true.
-      if(source%id > 0 .and. source%id <= size(map)) map(source%id) = copy%id
+      if(source%slot > 0 .and. source%slot <= size(map)) &
+           map(source%slot) = copy%slot
       if(associated(source%left_operand)) &
            copy%left_operand => copy_node(source%left_operand, ctx, map)
       if(associated(source%right_operand)) &
@@ -1851,6 +2110,28 @@ contains
 
     node => find_node(ctx, id)
   end function ctx_find
+!###############################################################################
+
+
+!###############################################################################
+  function slot_node(ctx, slot) result(node)
+    !! Resolves a live registry slot to its record in O(1).
+    type(array_context_type), intent(in) :: ctx
+    integer, intent(in) :: slot
+    type(array_type), pointer :: node
+    type(context_state), pointer :: state
+    integer :: k, i
+
+    node => null()
+    if(slot <= 0) return
+    state => context_state_of(ctx)
+    k = (slot - 1) / node_chunk_size + 1
+    if(k > state%n_chunks) return
+    i = slot - (k - 1) * node_chunk_size
+    if(i < 1 .or. i > size(state%chunks(k)%chunk%nodes)) return
+    node => state%chunks(k)%chunk%nodes(i)
+    if(node%id <= 0) node => null()
+  end function slot_node
 !###############################################################################
 
 
