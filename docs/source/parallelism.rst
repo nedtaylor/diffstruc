@@ -102,9 +102,9 @@ Consequences to keep in mind:
 * Gradient accumulation is parallelised over the element index, so each
   accumulator element is written by exactly one thread; the reduction over
   samples keeps its serial order.
-* `sum`/`mean` reductions over all elements keep their strict order and stay
-  serial: a parallel reduction would reassociate the additions and change every
-  result. Parallelise around them, not through them.
+* `sum`/`mean` reductions over all elements always use the deterministic blocked
+  reduction. It is parallel, gives identical results for 1/2/4/8 threads, and
+  may differ in the last bits from the old serial `sum`.
 * `matmul` keeps using BLAS; the library does not add a team around it (BLAS
   has its own thread control).
 * Splitting a kernel over samples means a single-sample array with more
@@ -123,42 +123,22 @@ Per-kernel ceilings measured with the same loop shapes:
 | elementwise `a+a`, 64 MiB | 2.8 ms | 0.86 ms (3.3x, memory-limited) |
 | elementwise `a+a`, 256 KiB | 6 us | 46 us (region overhead dominates) |
 
-`bench/threads.sh` measures chain A and chain B with `system_clock` (wall
+`benchmark/threads.sh` measures chain A and chain B with `system_clock` (wall
 clock; `cpu_time` returns process CPU time, the sum over threads) for
 `OMP_NUM_THREADS=1,2,4,8`, prints the checksums, and reports the speed-up
 against the first thread count:
 
 .. code-block:: bash
 
-   sh bench/threads.sh
-   THREADS="1 4 8" sh bench/threads.sh
+   sh benchmark/threads.sh
+   THREADS="1 4 8" sh benchmark/threads.sh
 
-Measured at 2048x2048 (4.2 M) and 2048x4096 (8.4 M), best of three, GNU
-Fortran 15.2, M2 Pro (8P+4E):
-
-| elements | chain | 1 thread | 4 threads | 8 threads |
-|---|---|---|---|---|
-| 4.2 M | A | 8.25 ms | 7.36 (1.12x) | 7.04 (1.17x) |
-| 4.2 M | B | 16.44 ms | 9.92 (1.66x) | 8.44 (1.95x) |
-| 8.4 M | A | 15.49 ms | 13.32 (1.16x) | 13.14 (1.18x) |
-| 8.4 M | B | 32.86 ms | 18.90 (1.74x) | 17.20 (1.91x) |
-
-The whole run is 1.47x at four threads and 1.59x at eight. Chain A is capped
-by the ordered `sum`: it stays serial to keep the results bit-identical and is
-about 45% of that chain at these sizes. Elementwise kernels are bandwidth-bound
-at 8 MiB and scale about 2x; `tanh` scales up to 4.8x. Run the sweep on an idle
-machine -- under load the parallel and serial runs both degrade.
-
-Opt-in reassociated reduction
------------------------------
-
-Compiling with `-DDIFFSTRUC_FAST_REDUCTION` replaces the ordered `sum`/`mean`
-reduction with a deterministic two-level one: each sample column is summed in
-parallel by a vectorised kernel, then the column sums are added serially. This
-removes the serial bottleneck at the cost of a last-bit change in the result
-(the gradients for `sum` are unchanged because the upstream value is one).
-Measured with the flag at 8 threads: 2.24x on chain A (4.2 M), 1.95x (8.4 M),
-and 3.1x on chain B (4.2 M). It is opt-in so the default stays bit-identical.
+Chain A and chain B scaling for 1/2/4/8 threads, including the current
+measurements and per-doubling targets, is documented in
+`benchmark/README.md`. Blocked reductions are always used and are deterministic
+across thread counts: the checksums are identical for 1/2/4/8 threads. Run the
+sweep on an idle machine -- under load the parallel and serial runs both
+degrade.
 
 Future work
 -----------

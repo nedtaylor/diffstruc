@@ -8,6 +8,7 @@ program test_forward_multi
   failures = 0
   call check_multi(failures)
   call check_single_fallback(failures)
+  call check_sample_dependent_forward(failures)
   if(failures /= 0) error stop 'forward multi checks failed'
   write(*,'(A)') 'forward multi checks passed'
 
@@ -98,6 +99,80 @@ contains
     end if
     call reset_default_context()
   end subroutine check_single_fallback
+
+
+  subroutine check_sample_dependent_forward(fail)
+    !! A sample-dependent output differentiated with respect to a
+    !! non-sample-dependent weight reaches the graph-partial reduction path.
+    !! Forward directional derivative must match the reverse gradient projected
+    !! on the same seed direction.
+    integer, intent(inout) :: fail
+    real(real32) :: direction(4), forward_dir
+    real(real32) :: fd_dir, h, wp(4), wm(4), w0(4)
+
+    direction = [0.3_real32, -0.7_real32, 0.2_real32, 0.5_real32]
+    w0 = [0.2_real32, -0.3_real32, 0.7_real32, 0.4_real32]
+    h = 1.0e-3_real32
+    wp = w0 + h*direction
+    wm = w0 - h*direction
+    fd_dir = (eval_sample_f(wp) - eval_sample_f(wm)) / (2.0_real32*h)
+    forward_dir = forward_grad_w(direction)
+    if(abs(forward_dir - fd_dir) > &
+         1.0e-4_real32 * max(1.0_real32, abs(fd_dir))) then
+       write(*,'(A,ES12.4,A,ES12.4)') 'sample-dependent forward mismatch: ', &
+            forward_dir, ' vs finite difference ', fd_dir
+       fail = fail + 1
+    end if
+    call reset_default_context()
+  end subroutine check_sample_dependent_forward
+
+
+  real(real32) function eval_sample_f(wvals) result(value)
+    real(real32), intent(in) :: wvals(4)
+    type(array_type), target :: w, x
+    type(array_type), pointer :: f
+
+    call build_sample_graph(w, x, f, wvals)
+    value = f%val(1, 1)
+  end function eval_sample_f
+
+
+  real(real32) function forward_grad_w(direction) result(value)
+    real(real32), intent(in) :: direction(4)
+    type(array_type), target :: w, x
+    type(array_type), pointer :: f, d
+
+    call build_sample_graph(w, x, f)
+    call w%set_direction(direction)
+    d => f%grad_forward(w)
+    value = d%val(1, 1)
+  end function forward_grad_w
+
+
+  subroutine build_sample_graph(w, x, f, wvals)
+    !! f = sum(m*m), m = matmul(x, w*w), x has three samples and w does not.
+    type(array_type), target, intent(inout) :: w, x
+    type(array_type), pointer, intent(out) :: f
+    real(real32), intent(in), optional :: wvals(4)
+    type(array_type), pointer :: w2, m
+
+    call w%allocate(array_shape=[2, 2, 1], sample_dependent=.false., &
+         temporary=.false.)
+    call x%allocate(array_shape=[2, 3], sample_dependent=.true., &
+         temporary=.false.)
+    call w%set_requires_grad(.true.)
+    if(present(wvals)) then
+       w%val(:, 1) = wvals
+    else
+       w%val(:, 1) = [0.2_real32, -0.3_real32, 0.7_real32, 0.4_real32]
+    end if
+    x%val = reshape([0.1_real32, 0.2_real32, 0.3_real32, &
+         0.4_real32, 0.5_real32, 0.6_real32], [2, 3])
+    w2 => w * w
+    m => matmul(x, w2)
+    f => sum(m * m)
+    f%is_temporary = .false.
+  end subroutine build_sample_graph
 
 
   subroutine build_f(x, f)

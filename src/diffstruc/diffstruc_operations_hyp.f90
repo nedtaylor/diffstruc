@@ -2,8 +2,9 @@ module diffstruc__operations_hyp
   !! This module contains hyperbolic operations for the diffstruc library.
   use coreutils, only: real32
   use diffstruc__types, only: canonical, constant_node, array_type, get_partial, &
-       team_size_for, set_operation, &
+       set_operation, &
        operator(+), operator(-), operator(*), operator(**)
+  use diffstruc__threads, only: kernel_team
   implicit none
 
 
@@ -40,7 +41,7 @@ contains
     na => canonical(a)
     c => a%create_result()
     nc => c
-    nth = team_size_for(a, size(na%store, 1), size(na%store, 2))
+    nth = kernel_team(a, size(na%store, 1), size(na%store, 2))
     !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
     do s = 1, size(na%store, 2)
        !$omp simd
@@ -81,7 +82,7 @@ contains
     na => canonical(a)
     c => a%create_result()
     nc => c
-    nth = team_size_for(a, size(na%store, 1), size(na%store, 2))
+    nth = kernel_team(a, size(na%store, 1), size(na%store, 2))
     !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
     do s = 1, size(na%store, 2)
        !$omp simd
@@ -130,38 +131,58 @@ contains
     output = ptr
   end function get_partial_tanh
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_tanh_val(this, upstream_grad, output)
+  subroutine get_partial_tanh_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: i, s
-    do s = 1, size(output, 2)
+    integer :: i, s, n, ns, nth
+    n = size(output, 1)
+    ns = size(output, 2)
+    nth = kernel_team(this, n, ns)
+    !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+    do s = 1, ns
        !$omp simd
-       do i = 1, size(output, 1)
+       do i = 1, n
           output(i,s) = upstream_grad(i,s) * &
                (1._real32 - this%val(i,s) * this%val(i,s))
        end do
     end do
   end subroutine get_partial_tanh_val
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_tanh_val_sum(this, upstream_grad, output)
+  subroutine get_partial_tanh_val_sum(this, upstream_grad, output)
     !! Fused partial+sum for tanh: output(:,1) = sum_s(upstream * (1 - val^2))
     implicit none
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: s, n_samples
+    integer :: i, s, ib, iend, n, ns, nth
 
-    n_samples = size(upstream_grad, 2)
+    n = size(output)
+    ns = size(upstream_grad, 2)
+    nth = kernel_team(this, n, ns)
     output(:) = upstream_grad(:,1) * &
          (1._real32 - this%val(:,1) * this%val(:,1))
-    do s = 2, n_samples
-       output(:) = output(:) + upstream_grad(:,s) * &
-            (1._real32 - this%val(:,s) * this%val(:,s))
-    end do
+    if(nth > 1) then
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do ib = 1, n, 128
+          iend = min(n, ib + 127)
+          do s = 2, ns
+             !$omp simd
+             do i = ib, iend
+                output(i) = output(i) + upstream_grad(i,s) * &
+                     (1._real32 - this%val(i,s) * this%val(i,s))
+             end do
+          end do
+       end do
+    else
+       do s = 2, ns
+          output(:) = output(:) + upstream_grad(:,s) * &
+               (1._real32 - this%val(:,s) * this%val(:,s))
+       end do
+    end if
   end subroutine get_partial_tanh_val_sum
 !###############################################################################
 

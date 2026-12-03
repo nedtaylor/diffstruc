@@ -6,8 +6,9 @@
 !! a node a handle may still view; instead it releases whole regions when a
 !! graph is detached (`nullify_graph`) or when the context is rolled back.
 submodule(diffstruc__types) diffstruc__types_submodule
-  use, intrinsic :: iso_fortran_env, only: error_unit
-  use diffstruc__kernels, only: copy2, axpy2, sum_columns
+  use diffstruc__kernels, only: copy2, axpy2, sum_columns, reduce_samples, &
+       reduce_mul_left, reduce_mul_full
+  use diffstruc__threads, only: kernel_team
   implicit none
 
 contains
@@ -121,41 +122,6 @@ contains
     state => context_state_of(context_of_node(node))
     limit = state%max_recursion_depth
   end function recursion_limit
-
-
-!###############################################################################
-  module function kernel_team(this, n_elem, n_samples) result(nth)
-    !! Threads a kernel should use, or 1 inside an existing team.
-    class(array_type), intent(in) :: this
-    integer, intent(in) :: n_elem, n_samples
-
-    integer :: nth
-
-    nth = team_size_for(this, n_elem, n_samples)
-    if(nth > 1) then
-       if(in_parallel()) nth = 1
-    end if
-  end function kernel_team
-!###############################################################################
-
-
-!###############################################################################
-  pure module function team_size_for(this, n_elem, n_samples) result(nth)
-    !! Threads a kernel on this array should request (1 = serial).
-    class(array_type), intent(in) :: this
-    integer, intent(in) :: n_elem, n_samples
-
-    integer :: requested, available, nth
-
-    requested = 0
-    available = 1
-    if(associated(this%ctx%state)) then
-       requested = this%ctx%state%n_threads
-       available = this%ctx%state%n_available
-    end if
-    nth = team_size(n_elem, n_samples, requested, available)
-  end function team_size_for
-!###############################################################################
 
 
 !###############################################################################
@@ -413,7 +379,7 @@ contains
     depth = depth + 1
     node => live(this)
     if(depth > recursion_limit(this)) then
-       write(error_unit, '(A,I0)') 'MAX RECURSION DEPTH REACHED ', depth
+       write(0, '(A,I0)') 'MAX RECURSION DEPTH REACHED ', depth
        do d = 1, ndir
           out_node => zero_clone(node)
           call outputs(d)%assign_shallow(out_node)
@@ -571,7 +537,7 @@ contains
 
     depth = depth + 1
     if(depth > recursion_limit(this)) then
-       write(error_unit, '(A,I0)') 'MAX RECURSION DEPTH REACHED ', depth
+       write(0, '(A,I0)') 'MAX RECURSION DEPTH REACHED ', depth
        nullify(output)
        return
     end if
@@ -797,7 +763,7 @@ contains
     !! That value, when `uniform` is present and true
 
     if(depth > recursion_limit(node)) then
-       write(error_unit, '(A,I0)') 'MAX RECURSION DEPTH IN REVERSE MODE ', depth
+       write(0, '(A,I0)') 'MAX RECURSION DEPTH IN REVERSE MODE ', depth
        return
     end if
 
@@ -1363,8 +1329,8 @@ contains
     type(context_state), pointer :: state
     real(real32), dimension(:, :), pointer :: pval
     real(real32), dimension(:, :), pointer :: reduced
+    real(real32), dimension(:, :), pointer :: upstream_full
     real(real32), dimension(:, :), allocatable :: partial
-    real(real32), dimension(:), allocatable :: column
     integer :: i, n_elem, ncols, n_samples, s, nth
     logical :: has_direction, value_ok, sum_ok, needs_recurse, done
     logical :: shared, accum
@@ -1495,8 +1461,9 @@ contains
                    call reverse_accumulate(child, pval, depth + 1)
                 end if
              else
-                allocate(column(n_elem))
-                column = sum(pval, dim=2)
+                reduced => acquire_scratch(ctx, [n_elem, 1])
+                nth = kernel_team(child, n_elem, n_samples)
+                call reduce_samples(reduced(:, 1), pval, n_elem, n_samples, nth)
                 if(accum) then
                    if(shared) then
                       call ensure_shared_accumulator(ctx, state, child, 1)
@@ -1504,17 +1471,15 @@ contains
                       child%grad => ensure_gradient(ctx, child, 1)
                    end if
                    call add_to_gradient( &
-                        state%accumulate_phase, child%grad, &
-                        reshape(column, [n_elem, 1]) &
+                        state%accumulate_phase, child%grad, reduced &
                    )
                 end if
                 if(shared) then
                    call finish_shared_child(ctx, state, child, depth)
                 else if(needs_recurse) then
-                   call reverse_accumulate(child, &
-                        reshape(column, [n_elem, 1]), depth + 1)
+                   call reverse_accumulate(child, reduced, depth + 1)
                 end if
-                deallocate(column)
+                call release_scratch(ctx, reduced)
              end if
              call release_scratch(ctx, pval)
              return
@@ -1671,8 +1636,9 @@ contains
              call reverse_accumulate(child, pval, depth + 1)
           end if
        else
-          allocate(column(n_elem))
-          column = sum(pval, dim=2)
+          reduced => acquire_scratch(ctx, [n_elem, 1])
+          nth = kernel_team(child, n_elem, n_samples)
+          call reduce_samples(reduced(:, 1), pval, n_elem, n_samples, nth)
           if(accum) then
              if(shared) then
                 call ensure_shared_accumulator(ctx, state, child, 1)
@@ -1680,16 +1646,15 @@ contains
                 child%grad => ensure_gradient(ctx, child, 1)
              end if
              call add_to_gradient( &
-                  state%accumulate_phase, child%grad, reshape(column, [n_elem, 1]) &
+                  state%accumulate_phase, child%grad, reduced &
              )
           end if
           if(shared) then
              call finish_shared_child(ctx, state, child, depth)
           else if(needs_recurse) then
-             call reverse_accumulate(child, &
-                  reshape(column, [n_elem, 1]), depth + 1)
+             call reverse_accumulate(child, reduced, depth + 1)
           end if
-          deallocate(column)
+          call release_scratch(ctx, reduced)
        end if
        call release_scratch(ctx, pval)
        return
@@ -1745,25 +1710,31 @@ contains
           call reverse_accumulate(child, partial, depth + 1)
        end if
     else
-       if(accum) then
-          if(shared) then
-             call ensure_shared_accumulator(ctx, state, child, 1)
-          else
-             child%grad => ensure_gradient(ctx, child, 1)
+       if(accum .or. (needs_recurse .and. .not. shared)) then
+          reduced => acquire_scratch(ctx, [n_elem, 1])
+          nth = kernel_team(child, n_elem, n_samples)
+          call reduce_samples(reduced(:, 1), partial, n_elem, n_samples, nth)
+          if(accum) then
+             if(shared) then
+                call ensure_shared_accumulator(ctx, state, child, 1)
+             else
+                child%grad => ensure_gradient(ctx, child, 1)
+             end if
+             call add_to_gradient( &
+                  state%accumulate_phase, child%grad, reduced &
+             )
           end if
-          allocate(column(n_elem))
-          column = sum(partial, dim=2)
-          call add_to_gradient( &
-               state%accumulate_phase, child%grad, reshape(column, [n_elem, 1]) &
-          )
-          deallocate(column)
+          if(needs_recurse .and. .not. shared) then
+             upstream_full => acquire_scratch(ctx, [n_elem, n_samples])
+             do s = 1, n_samples
+                upstream_full(:, s) = reduced(:, 1)
+             end do
+             call reverse_accumulate(child, upstream_full, depth + 1)
+             call release_scratch(ctx, upstream_full)
+          end if
+          call release_scratch(ctx, reduced)
        end if
-       if(shared) then
-          call finish_shared_child(ctx, state, child, depth)
-       else if(needs_recurse) then
-          partial = spread(sum(partial, dim=2), 2, 1)
-          call reverse_accumulate(child, partial, depth + 1)
-       end if
+       if(shared) call finish_shared_child(ctx, state, child, depth)
     end if
   end subroutine accumulate_side
 
@@ -2530,33 +2501,46 @@ contains
     output = ptr
   end function get_partial_exp
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_exp_val(this, upstream_grad, output)
+  subroutine get_partial_exp_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: i, s
+    integer :: i, s, n, ns, nth
 
-    do s = 1, size(output, 2)
+    n = size(output, 1)
+    ns = size(output, 2)
+    nth = kernel_team(this, n, ns)
+    !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+    do s = 1, ns
        !$omp simd
-       do i = 1, size(output, 1)
+       do i = 1, n
           output(i,s) = upstream_grad(i,s) * this%val(i,s)
        end do
     end do
   end subroutine get_partial_exp_val
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_exp_val_sum(this, upstream_grad, output)
+  subroutine get_partial_exp_val_sum(this, upstream_grad, output)
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: s
+    integer :: s, n, ns, nth
 
-    output = 0.0_real32
-    do s = 1, size(upstream_grad, 2)
-       output(:) = output(:) + upstream_grad(:, s) * &
-            this%val(:, min(s, size(this%val, 2)))
-    end do
+    n = size(output)
+    ns = size(upstream_grad, 2)
+    nth = kernel_team(this, n, ns)
+    if(size(this%val, 2) == ns) then
+       call reduce_mul_full(output, upstream_grad, this%val, n, ns, nth)
+    else if(size(this%val, 2) == 1) then
+       call reduce_mul_left(output, upstream_grad, this%val, n, ns, nth)
+    else
+       output = 0.0_real32
+       do s = 1, ns
+          output(:) = output(:) + upstream_grad(:, s) * &
+               this%val(:, min(s, size(this%val, 2)))
+       end do
+    end if
   end subroutine get_partial_exp_val_sum
 !###############################################################################
 
@@ -2657,20 +2641,23 @@ contains
 
 !###############################################################################
   module function sum_array(a, dim) result(c)
-    !! Sums values along a dimension.
+    !! Sums values along a dimension with a deterministic blocked reduction.
     class(array_type), intent(in), target :: a
     integer, intent(in) :: dim
     type(array_type), pointer :: c
 
-    integer :: n_cols
+    integer :: n, ns, n_cols, nth
 
     n_cols = size(a%val, 2)
+    n = size(a%val, 1)
+    ns = n_cols
+    nth = kernel_team(a, n, ns)
     if(dim == 1) then
        c => a%create_result(array_shape=[1, n_cols])
-       c%val(1, :) = sum(a%val, dim=1)
+       call sum_columns(c%val(1, :), a%val, n, ns, nth)
     else if(dim == 2) then
        c => a%create_result(array_shape=[a%shape, 1])
-       c%val(:, 1) = sum(a%val, dim=2)
+       call reduce_samples(c%val(:, 1), a%val, n, ns, nth)
        c%is_sample_dependent = .false.
     else
        call stop_program('sum_array: only 1 or 2 dimensions are supported')
@@ -2705,23 +2692,34 @@ contains
     output = ptr
   end function get_partial_sum
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_sum_val(this, upstream_grad, output)
+  subroutine get_partial_sum_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: i, s, dim, n_rows, n_cols
+    integer :: i, s, dim, n_rows, n_cols, nth
+    real(real32) :: value
 
     dim = this%indices(1)
     n_rows = size(output, 1)
     n_cols = size(output, 2)
+    nth = kernel_team(this, n_rows, n_cols)
     if(dim == 1) then
-       do concurrent(s = 1:n_cols, i = 1:n_rows)
-          output(i, s) = upstream_grad(1, s)
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do s = 1, n_cols
+          value = upstream_grad(1, s)
+          !$omp simd
+          do i = 1, n_rows
+             output(i, s) = value
+          end do
        end do
     else
-       do concurrent(s = 1:n_cols, i = 1:n_rows)
-          output(i, s) = upstream_grad(i, 1)
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do s = 1, n_cols
+          !$omp simd
+          do i = 1, n_rows
+             output(i, s) = upstream_grad(i, 1)
+          end do
        end do
     end if
   end subroutine get_partial_sum_val
@@ -2753,21 +2751,19 @@ contains
 
     na => canonical(a)
     c => a%create_result(array_shape=[1, 1])
-#ifdef DIFFSTRUC_FAST_REDUCTION
     block
       integer :: n, ns, nth
-      real(real32), allocatable :: colsum(:)
+      type(array_context_type) :: ctx
+      real(real32), dimension(:, :), pointer :: colsum
       n = size(na%store, 1)
       ns = size(na%store, 2)
       nth = kernel_team(a, n, ns)
-      allocate(colsum(ns))
-      call sum_columns(colsum, na%store, n, ns, nth)
-      c%store(1, 1) = sum(colsum)
-      deallocate(colsum)
+      ctx = context_of(a)
+      colsum => acquire_scratch(ctx, [ns, 1])
+      call sum_columns(colsum(:, 1), na%store, n, ns, nth)
+      c%store(1, 1) = sum(colsum(:, 1))
+      call release_scratch(ctx, colsum)
     end block
-#else
-    c%store(1, 1) = sum(na%store)
-#endif
     allocate(c%indices(2))
     c%indices = [1, 1]
 
@@ -2833,17 +2829,23 @@ contains
     integer, intent(in) :: new_dim_size
     type(array_type), pointer :: c
 
+    integer :: nth
+
     if(size(a%shape) /= 1) then
        call stop_program('sum_and_pad_array: only 1D arrays can be used')
     end if
     if(dim == 1) then
        c => a%create_result(array_shape=[new_dim_size, size(a%val, 2)])
        c%val = 0.0_real32
-       c%val(new_dim_index, :) = sum(a%val, dim=1)
+       nth = kernel_team(a, size(a%val, 1), size(a%val, 2))
+       call sum_columns(c%val(new_dim_index, :), a%val, &
+            size(a%val, 1), size(a%val, 2), nth)
     else if(dim == 2) then
        c => a%create_result(array_shape=[size(a%val, 1), new_dim_size])
        c%val = 0.0_real32
-       c%val(:, new_dim_index) = sum(a%val, dim=2)
+       nth = kernel_team(a, size(a%val, 1), size(a%val, 2))
+       call reduce_samples(c%val(:, new_dim_index), a%val, &
+            size(a%val, 1), size(a%val, 2), nth)
     else
        call stop_program('sum_and_pad_array: only 1 or 2 dimensions are supported')
        nullify(c)
@@ -2880,47 +2882,57 @@ contains
     output = ptr
   end function get_partial_sum_and_pad
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_sum_and_pad_val(this, upstream_grad, output)
+  subroutine get_partial_sum_and_pad_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: i, s, dim, n_rows, n_cols
+    integer :: i, s, dim, n_rows, n_cols, nth
+    real(real32) :: value
 
     dim = this%indices(1)
     n_rows = size(output, 1)
     n_cols = size(output, 2)
+    nth = kernel_team(this, n_rows, n_cols)
     if(dim == 1) then
-       do concurrent(s = 1:n_cols, i = 1:n_rows)
-          output(i, s) = upstream_grad(1, this%indices(2))
-       end do
+       value = upstream_grad(1, this%indices(2))
     else
-       do concurrent(s = 1:n_cols, i = 1:n_rows)
-          output(i, s) = upstream_grad(this%indices(2), 1)
-       end do
+       value = upstream_grad(this%indices(2), 1)
     end if
+    !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+    do s = 1, n_cols
+       !$omp simd
+       do i = 1, n_rows
+          output(i, s) = value
+       end do
+    end do
   end subroutine get_partial_sum_and_pad_val
 !###############################################################################
 
 
 !###############################################################################
   module function mean_array(a, dim) result(c)
-    !! Computes the mean along a dimension.
+    !! Computes the mean along a dimension with a deterministic reduction.
     class(array_type), intent(in), target :: a
     integer, intent(in) :: dim
     type(array_type), pointer :: c
 
-    integer :: n_cols
+    integer :: n, ns, n_cols, nth
     real(real32) :: inv_count
 
     n_cols = size(a%val, 2)
+    n = size(a%val, 1)
+    ns = n_cols
+    nth = kernel_team(a, n, ns)
     if(dim == 1) then
        c => a%create_result(array_shape=[1, n_cols])
-       c%val(1, :) = sum(a%val, dim=1) / real(size(a%val, 1), real32)
+       call sum_columns(c%val(1, :), a%val, n, ns, nth)
+       c%val(1, :) = c%val(1, :) / real(n, real32)
     else if(dim == 2) then
        c => a%create_result(array_shape=[a%shape, 1])
        inv_count = 1.0_real32 / real(n_cols, real32)
-       c%val(:, 1) = sum(a%val, dim=2) * inv_count
+       call reduce_samples(c%val(:, 1), a%val, n, ns, nth)
+       c%val(:, 1) = c%val(:, 1) * inv_count
        c%is_sample_dependent = .false.
     else
        call stop_program('mean_array: only 1 or 2 dimensions are supported')
@@ -2958,25 +2970,35 @@ contains
     output = ptr
   end function get_partial_mean
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_mean_val(this, upstream_grad, output)
+  subroutine get_partial_mean_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: i, s, dim, n_rows, n_cols
-    real(real32) :: inv_count
+    integer :: i, s, dim, n_rows, n_cols, nth
+    real(real32) :: inv_count, value
 
     dim = this%indices(1)
     n_rows = size(output, 1)
     n_cols = size(output, 2)
+    nth = kernel_team(this, n_rows, n_cols)
     inv_count = 1.0_real32 / real(size(this%left_operand%val, dim), real32)
     if(dim == 1) then
-       do concurrent(s = 1:n_cols, i = 1:n_rows)
-          output(i, s) = upstream_grad(1, s) * inv_count
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do s = 1, n_cols
+          value = upstream_grad(1, s) * inv_count
+          !$omp simd
+          do i = 1, n_rows
+             output(i, s) = value
+          end do
        end do
     else
-       do concurrent(s = 1:n_cols, i = 1:n_rows)
-          output(i, s) = upstream_grad(i, 1) * inv_count
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do s = 1, n_cols
+          !$omp simd
+          do i = 1, n_rows
+             output(i, s) = upstream_grad(i, 1) * inv_count
+          end do
        end do
     end if
   end subroutine get_partial_mean_val
@@ -2993,21 +3015,19 @@ contains
 
     c => a%create_result(array_shape=[1, 1])
     inv_count = 1.0_real32 / real(size(a%val), real32)
-#ifdef DIFFSTRUC_FAST_REDUCTION
     block
       integer :: n, ns, nth
-      real(real32), allocatable :: colsum(:)
+      type(array_context_type) :: ctx
+      real(real32), dimension(:, :), pointer :: colsum
       n = size(a%val, 1)
       ns = size(a%val, 2)
       nth = kernel_team(a, n, ns)
-      allocate(colsum(ns))
-      call sum_columns(colsum, a%val, n, ns, nth)
-      c%val(1, 1) = sum(colsum) * inv_count
-      deallocate(colsum)
+      ctx = context_of(a)
+      colsum => acquire_scratch(ctx, [ns, 1])
+      call sum_columns(colsum(:, 1), a%val, n, ns, nth)
+      c%val(1, 1) = sum(colsum(:, 1)) * inv_count
+      call release_scratch(ctx, colsum)
     end block
-#else
-    c%val(1, 1) = sum(a%val) * inv_count
-#endif
     allocate(c%indices(2))
     c%indices = [1, 1]
 
