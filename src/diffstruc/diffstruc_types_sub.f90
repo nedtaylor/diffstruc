@@ -1375,7 +1375,10 @@ contains
     ! reading it back.
 #ifndef DIFFSTRUC_SLOW_REVERSE
     if(present(uniform)) then
-       if(uniform .and. .not. has_direction .and. present(uvalue)) then
+       if(uniform .and. .not. has_direction .and. present(uvalue) .and. &
+            .not. (node%operation_id == op_sum_all_array .and. &
+            child%is_sample_dependent .and. &
+            (shared .or. .not. needs_recurse))) then
           select case(node%operation_id)
           case(op_sum_all_array)
              if(accum) then

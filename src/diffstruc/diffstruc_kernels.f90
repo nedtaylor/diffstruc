@@ -17,7 +17,7 @@ module diffstruc__kernels
   public :: mul_two, mul_col, mul_row, scale2
   public :: squared2, copy2, axpy2
   public :: mul_right_col, reduce_mul_left, reduce_mul_full, reduce_samples
-  public :: sum_columns
+  public :: reduce_mul_rows, sum_columns
 
 contains
 
@@ -305,6 +305,25 @@ contains
        end do
     end if
   end subroutine reduce_mul_full
+!###############################################################################
+
+
+!###############################################################################
+  subroutine reduce_mul_rows(out, upstream, values, n, ns, nth)
+    !! out(s) = sum_i upstream(i,s) * values(i,s), accumulated in row order.
+    implicit none
+    integer, intent(in) :: n, ns, nth
+    real(real32), dimension(:,:), intent(in) :: upstream, values
+    real(real32), dimension(:), intent(out) :: out
+    integer :: i, s
+    !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+    do s = 1, ns
+       out(s) = 0.0_real32
+       do i = 1, n
+          out(s) = out(s) + upstream(i,s) * values(i,s)
+       end do
+    end do
+  end subroutine reduce_mul_rows
 !###############################################################################
 
 

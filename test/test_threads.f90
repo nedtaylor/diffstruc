@@ -22,6 +22,7 @@ program test_threads
   integer, parameter :: PASSES = 20
 
   real(real32) :: reference, checks(MAX_THREADS)
+  real(real32) :: row_reference, row_check
   integer :: nthreads, t
 
 #ifdef _OPENMP
@@ -30,7 +31,11 @@ program test_threads
   nthreads = 1
 #endif
 
-  reference = chain_checksum(0)
+  ! The reference must be serial: the per-thread runs below execute inside the
+  ! outer parallel region, so their default contexts have team size 1. A serial
+  ! reference makes the summation order match, and the bit-for-bit comparison
+  ! still detects races.
+  reference = chain_checksum(1)
   checks = -1.0_real32
 
   !$omp parallel num_threads(nthreads)
@@ -60,6 +65,18 @@ program test_threads
   !$omp end parallel
 
   call compare_checks('explicit new_context', reference, checks, nthreads)
+
+  ! Row-broadcast reduction: `x*r` reduces over rows for the gradient of the
+  ! single-row operand, which exercises reduce_mul_rows with a multi-threaded
+  ! default context on this (main) thread. The serial explicit context must
+  ! match bit for bit because each sample is still accumulated in row order.
+  row_reference = chain_row_checksum(1)
+  row_check = chain_row_checksum(0)
+  if(row_check /= row_reference) then
+     write(*, '(A)') 'row-broadcast checksum mismatch'
+     write(*, '(A,2(1X,ES16.8))') 'serial / threaded:', row_reference, row_check
+     stop 1
+  end if
 
   write(*, '(A,I0,A)') 'thread checks passed (', nthreads, ' threads)'
 
@@ -138,5 +155,49 @@ contains
     call b%deallocate()
     if(explicit_context /= 0) call destroy_context(ctx)
   end function chain_checksum
+
+  function chain_row_checksum(explicit_context) result(chk)
+    !! loss = sum(x*r) for a row-broadcast multiply; returns a gradient checksum.
+    integer, intent(in) :: explicit_context
+    !! 0 = use this thread's default context, 1 = create and destroy one
+    real(real32) :: chk
+
+    type(array_type) :: x, r
+    type(array_type), pointer :: y, loss
+    type(array_context_type) :: ctx
+    integer :: i, s
+
+    if(explicit_context /= 0) then
+       call new_context(ctx, n_threads=1)
+       x%ctx = ctx
+       r%ctx = ctx
+    end if
+
+    call x%allocate(array_shape=[N, BATCH], sample_dependent=.true., &
+         temporary=.false.)
+    call r%allocate(array_shape=[1, BATCH], sample_dependent=.true., &
+         temporary=.false.)
+    call x%set_requires_grad(.true.)
+    call r%set_requires_grad(.true.)
+
+    do s = 1, BATCH
+       r%val(1, s) = real(mod(21*s, 23), real32) / 23.0_real32
+       do i = 1, N
+          x%val(i, s) = real(mod(13*i + 29*s, 31), real32) / 31.0_real32
+       end do
+    end do
+
+    y => x * r
+    loss => sum(y)
+    loss%is_temporary = .false.
+    call loss%grad_reverse(reset_graph=.true.)
+    chk = sum(x%grad%val) + sum(r%grad%val)
+    call loss%nullify_graph()
+
+    call loss%deallocate()
+    call x%deallocate()
+    call r%deallocate()
+    if(explicit_context /= 0) call destroy_context(ctx)
+  end function chain_row_checksum
 
 end program test_threads

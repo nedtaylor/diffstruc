@@ -4,7 +4,8 @@
 submodule(diffstruc__types) diffstruc__arithmetic_impl
   use diffstruc__kernels, only: add_two, add_col, sub_two, sub_col, &
        mul_two, mul_col, mul_row, scale2, mul_right_col, &
-       reduce_mul_left, reduce_mul_full, reduce_samples, sum_columns
+       reduce_mul_left, reduce_mul_full, reduce_mul_rows, reduce_samples, &
+       sum_columns
   use diffstruc__threads, only: kernel_team
   implicit none
 
@@ -670,12 +671,52 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: i, s, n, ns, nth
+    integer :: i, s, n, ns, nth, n_other, n_node, ur, uc
+    logical :: other_scalar
+    real(real32) :: u
 
     n = size(output, 1)
     ns = size(output, 2)
-    nth = kernel_team(this, n, ns)
-    if(this%right_operand%is_scalar)then
+    other_scalar = this%right_operand%is_scalar .or. &
+         (size(this%right_operand%val,1) == 1 .and. &
+          size(this%right_operand%val,2) == 1)
+    n_other = size(this%right_operand%val, 1)
+    n_node = max(n, n_other)
+    nth = kernel_team(this, n_node, ns)
+    if(size(upstream_grad,1) /= n_node .or. &
+         size(upstream_grad,2) /= ns)then
+       ! Reduced/broadcast upstream: clamp indices so every (i,s) is valid.
+       if(n == 1 .and. n_other > 1)then
+          do s = 1, ns
+             uc = min(s, size(upstream_grad,2))
+             output(1,s) = 0.0_real32
+             do i = 1, n_other
+                ur = min(i, size(upstream_grad,1))
+                output(1,s) = output(1,s) + &
+                     upstream_grad(ur,uc) * this%right_operand%val(i,s)
+             end do
+          end do
+       else
+          do s = 1, ns
+             uc = min(s, size(upstream_grad,2))
+             do i = 1, n
+                ur = min(i, size(upstream_grad,1))
+                u = upstream_grad(ur,uc)
+                if(other_scalar)then
+                   output(i,s) = u * this%right_operand%store(1,1)
+                elseif(size(this%right_operand%val,1) == 1)then
+                   output(i,s) = u * this%right_operand%val(1,s)
+                elseif(.not.this%right_operand%is_sample_dependent)then
+                   output(i,s) = u * this%right_operand%val(i,1)
+                else
+                   output(i,s) = u * this%right_operand%val(i,s)
+                end if
+             end do
+          end do
+       end if
+       return
+    end if
+    if(other_scalar)then
        !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
        do s = 1, ns
           !$omp simd
@@ -683,6 +724,9 @@ contains
              output(i,s) = upstream_grad(i,s) * this%right_operand%store(1,1)
           end do
        end do
+    elseif(n == 1 .and. n_other > 1)then
+       call reduce_mul_rows(output(1, :), upstream_grad, &
+            this%right_operand%val, n_other, ns, nth)
     elseif(.not.this%right_operand%is_sample_dependent)then
        !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
        do s = 1, ns
@@ -691,14 +735,8 @@ contains
              output(i,s) = upstream_grad(i,s) * this%right_operand%store(i,1)
           end do
        end do
-    elseif(size(upstream_grad,2).ne.ns)then
-       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
-       do s = 1, ns
-          !$omp simd
-          do i = 1, n
-             output(i,s) = upstream_grad(i,s) * this%right_operand%val(i,1)
-          end do
-       end do
+    elseif(n_other == 1)then
+       call mul_row(output, upstream_grad, this%right_operand%val, n, ns, nth)
     else
        !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
        do s = 1, ns
@@ -716,17 +754,60 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: n, ns, nth
+    integer :: i, s, n, ns, nth, n_other, n_node, ur, uc
+    logical :: other_scalar
+    real(real32) :: u
 
     n = size(output, 1)
     ns = size(output, 2)
-    nth = kernel_team(this, n, ns)
-    if(this%left_operand%is_scalar)then
+    other_scalar = this%left_operand%is_scalar .or. &
+         (size(this%left_operand%val,1) == 1 .and. &
+          size(this%left_operand%val,2) == 1)
+    n_other = size(this%left_operand%val, 1)
+    n_node = max(n, n_other)
+    nth = kernel_team(this, n_node, ns)
+    if(size(upstream_grad,1) /= n_node .or. &
+         size(upstream_grad,2) /= ns)then
+       ! Reduced/broadcast upstream: clamp indices so every (i,s) is valid.
+       if(n == 1 .and. n_other > 1)then
+          do s = 1, ns
+             uc = min(s, size(upstream_grad,2))
+             output(1,s) = 0.0_real32
+             do i = 1, n_other
+                ur = min(i, size(upstream_grad,1))
+                output(1,s) = output(1,s) + &
+                     upstream_grad(ur,uc) * this%left_operand%val(i,s)
+             end do
+          end do
+       else
+          do s = 1, ns
+             uc = min(s, size(upstream_grad,2))
+             do i = 1, n
+                ur = min(i, size(upstream_grad,1))
+                u = upstream_grad(ur,uc)
+                if(other_scalar)then
+                   output(i,s) = u * this%left_operand%store(1,1)
+                elseif(size(this%left_operand%val,1) == 1)then
+                   output(i,s) = u * this%left_operand%val(1,s)
+                elseif(.not.this%left_operand%is_sample_dependent)then
+                   output(i,s) = u * this%left_operand%val(i,1)
+                else
+                   output(i,s) = u * this%left_operand%val(i,s)
+                end if
+             end do
+          end do
+       end if
+       return
+    end if
+    if(other_scalar)then
        call scale2(output, upstream_grad, this%left_operand%store(1,1), n, ns, nth)
+    elseif(n == 1 .and. n_other > 1)then
+       call reduce_mul_rows(output(1, :), upstream_grad, &
+            this%left_operand%val, n_other, ns, nth)
     elseif(.not.this%left_operand%is_sample_dependent)then
        call mul_right_col(output, upstream_grad, this%left_operand%store, n, ns, nth)
-    elseif(size(upstream_grad,2).ne.size(output,2))then
-       call mul_right_col(output, upstream_grad, this%left_operand%store, n, ns, nth)
+    elseif(n_other == 1)then
+       call mul_row(output, upstream_grad, this%left_operand%val, n, ns, nth)
     else
        call mul_two(output, upstream_grad, this%left_operand%val, n, ns, nth)
     end if
@@ -738,15 +819,32 @@ contains
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
+    real(real32), dimension(size(upstream_grad, 2)) :: rows
 
-    integer :: n, ns, nth
+    integer :: i, s, n, ns, nth, n_other
+    logical :: other_scalar
 
     n = size(output)
     ns = size(upstream_grad, 2)
     nth = kernel_team(this, n, ns)
-    if(this%right_operand%is_scalar)then
+    other_scalar = this%right_operand%is_scalar .or. &
+         (size(this%right_operand%val,1) == 1 .and. &
+          size(this%right_operand%val,2) == 1)
+    n_other = size(this%right_operand%val, 1)
+    if(other_scalar)then
        call reduce_samples(output, upstream_grad, n, ns, nth)
        output = output * this%right_operand%val(1,1)
+    elseif(n == 1 .and. n_other > 1)then
+       call reduce_mul_rows(rows, upstream_grad, this%right_operand%val, &
+            n_other, ns, nth)
+       output(1) = sum(rows)
+    elseif(n_other == 1)then
+       do i = 1, n
+          output(i) = 0.0_real32
+          do s = 1, ns
+             output(i) = output(i) + upstream_grad(i,s) * this%right_operand%val(1,s)
+          end do
+       end do
     elseif(.not.this%right_operand%is_sample_dependent)then
        call reduce_mul_left(output, upstream_grad, this%right_operand%val, &
             n, ns, nth)
@@ -762,15 +860,32 @@ contains
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
+    real(real32), dimension(size(upstream_grad, 2)) :: rows
 
-    integer :: n, ns, nth
+    integer :: i, s, n, ns, nth, n_other
+    logical :: other_scalar
 
     n = size(output)
     ns = size(upstream_grad, 2)
     nth = kernel_team(this, n, ns)
-    if(this%left_operand%is_scalar)then
+    other_scalar = this%left_operand%is_scalar .or. &
+         (size(this%left_operand%val,1) == 1 .and. &
+          size(this%left_operand%val,2) == 1)
+    n_other = size(this%left_operand%val, 1)
+    if(other_scalar)then
        call reduce_samples(output, upstream_grad, n, ns, nth)
        output = output * this%left_operand%store(1,1)
+    elseif(n == 1 .and. n_other > 1)then
+       call reduce_mul_rows(rows, upstream_grad, this%left_operand%val, &
+            n_other, ns, nth)
+       output(1) = sum(rows)
+    elseif(n_other == 1)then
+       do i = 1, n
+          output(i) = 0.0_real32
+          do s = 1, ns
+             output(i) = output(i) + upstream_grad(i,s) * this%left_operand%val(1,s)
+          end do
+       end do
     elseif(.not.this%left_operand%is_sample_dependent)then
        call reduce_mul_left(output, upstream_grad, this%left_operand%val, &
             n, ns, nth)
