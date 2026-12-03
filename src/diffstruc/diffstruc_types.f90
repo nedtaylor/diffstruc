@@ -11,18 +11,17 @@ module diffstruc__types
   !! released by the context in bulk (`reset`) or back to a checkpoint
   !! (`rollback_region`). There is no reference counting and no per-handle
   !! deallocation anywhere in the library.
-  use, intrinsic :: iso_fortran_env, only: error_unit, int64, real32
-  use coreutils, only: stop_program, print_warning
+  use, intrinsic :: iso_fortran_env, only: int64
+  use coreutils, only: stop_program, print_warning, real32
   use diffstruc__global, only: diffstruc__default_max_recursion_depth
-  use diffstruc__parallel, only: team_size, available_threads, in_parallel
   implicit none
 
   private
 
   public :: array_type, array_context_type, get_partial
   public :: default_context, set_default_context, reset_default_context
-  public :: new_context, destroy_context, set_num_threads, get_num_threads
-  public :: set_max_recursion_depth, team_size_for, kernel_team
+  public :: new_context, destroy_context
+  public :: set_max_recursion_depth
   public :: canonical, constant_node, context_of, live, discard_sources
   public :: context_stats
   public :: set_operation
@@ -961,34 +960,6 @@ module diffstruc__types
        !! Releases everything a context owns and frees its state.
        type(array_context_type), intent(inout) :: ctx
      end subroutine destroy_context
-
-     module subroutine set_num_threads(ctx, n_threads)
-       !! Sets the thread count used by this context's kernels (0 = default).
-       type(array_context_type), intent(in) :: ctx
-       integer, intent(in) :: n_threads
-     end subroutine set_num_threads
-
-     module function get_num_threads(ctx) result(n_threads)
-       !! The thread count this context's kernels request.
-       type(array_context_type), intent(in) :: ctx
-       integer :: n_threads
-     end function get_num_threads
-
-     module function kernel_team(this, n_elem, n_samples) result(nth)
-       !! Threads a kernel should use, or 1 inside an existing team.
-       class(array_type), intent(in) :: this
-       integer, intent(in) :: n_elem
-       integer, intent(in) :: n_samples
-       integer :: nth
-     end function kernel_team
-
-     pure module function team_size_for(this, n_elem, n_samples) result(nth)
-       !! Threads a kernel on this array should request (1 = serial).
-       class(array_type), intent(in) :: this
-       integer, intent(in) :: n_elem
-       integer, intent(in) :: n_samples
-       integer :: nth
-     end function team_size_for
 
      module subroutine unary_add_mult_kernel(op, n_elem, n_samples, &
           uvalue, t, w, d, dd, dw, oa, nth)

@@ -4,6 +4,7 @@ module diffstruc__operations_reduction
   use diffstruc__types, only: canonical, constant_node, array_type, get_partial, &
        set_operation, &
        operator(+), operator(-), operator(*), operator(**)
+  use diffstruc__threads, only: kernel_team
   implicit none
 
 
@@ -33,19 +34,22 @@ contains
     integer, intent(in) :: dim
     real(real32), dimension(:), allocatable :: c
 
-    integer :: i, s
+    integer :: i, s, nth
 
     if(size(a%shape) .ne. 1)then
        call stop_program("maxval: only 1D arrays can be used")
     end if
+    nth = kernel_team(a, size(a%val,1), size(a%val,2))
 
     if(dim.eq.1)then
        allocate(c(size(a%val,2)))
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
        do s = 1,size(a%val, 2)
           c(s) = maxval(a%val(:,s))
        end do
     else if(dim.eq.2)then
        allocate(c(size(a%val,1)))
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
        do i = 1,size(a%val, 1)
           c(i) = maxval(a%val(i,:))
        end do

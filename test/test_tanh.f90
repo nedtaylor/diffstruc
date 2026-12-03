@@ -69,7 +69,7 @@ program test_tanh
   end if
 
   ! ---- speed ----------------------------------------------------------------
-  ! End-to-end speed is measured by bench/compare.sh, where the whole chain is
+  ! End-to-end speed is measured by benchmark/compare.sh, where the whole chain is
   ! several elementwise nodes and the kernel difference is visible. A single
   ! call here is dominated by node allocation and release, so it is not a
   ! meaningful kernel benchmark.

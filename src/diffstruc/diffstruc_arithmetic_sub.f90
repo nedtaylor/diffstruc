@@ -4,10 +4,30 @@
 submodule(diffstruc__types) diffstruc__arithmetic_impl
   use diffstruc__kernels, only: add_two, add_col, sub_two, sub_col, &
        mul_two, mul_col, mul_row, scale2, mul_right_col, &
-       reduce_mul_left, reduce_mul_full, reduce_samples
+       reduce_mul_left, reduce_mul_full, reduce_samples, sum_columns
+  use diffstruc__threads, only: kernel_team
   implicit none
 
 contains
+
+  subroutine reduce_all_values(this, values, n, ns, result)
+    !! Deterministic full reduction using the context scratch pool.
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: values
+    integer, intent(in) :: n, ns
+    real(real32), intent(out) :: result
+
+    type(array_context_type) :: ctx
+    real(real32), dimension(:,:), pointer :: colsum
+    integer :: nth
+
+    nth = kernel_team(this, n, ns)
+    ctx = context_of(this)
+    colsum => acquire_scratch(ctx, [ns, 1])
+    call sum_columns(colsum(:, 1), values, n, ns, nth)
+    result = sum(colsum(:, 1))
+    call release_scratch(ctx, colsum)
+  end subroutine reduce_all_values
 
   module function add_arrays(a, b) result(c)
     !! Add two autodiff arrays
@@ -149,24 +169,28 @@ contains
     output = upstream_grad
   end function get_partial_add
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_add_val(this, upstream_grad, output)
+  subroutine get_partial_add_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: i, s
+    integer :: i, s, n, ns, nth
 
+    n = size(upstream_grad, 1)
+    ns = size(upstream_grad, 2)
+    nth = kernel_team(this, n, ns)
     if(size(upstream_grad,2).ne.size(output,2))then
        if(size(output,1).eq.1)then
-          output(1,1) = sum(upstream_grad)
+          call reduce_all_values(this, upstream_grad, n, ns, output(1,1))
        else
-          output(:,1) = sum(upstream_grad, dim=2)
+          call reduce_samples(output(:, 1), upstream_grad, n, ns, nth)
        end if
     else
        if(size(output,1).eq.1.and.size(output,1).ne.size(upstream_grad,1))then
-          output(1,:) = sum(upstream_grad,1)
+          call sum_columns(output(1, :), upstream_grad, n, ns, nth)
        else
+          !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
           do s = 1, size(output, 2)
              !$omp simd
              do i = 1, size(output, 1)
@@ -188,12 +212,13 @@ contains
 
     n = size(output)
     ns = size(upstream_grad, 2)
+    nth = kernel_team(this, n, ns)
     if(n .eq. 1 .and. size(upstream_grad,1) .gt. 1)then
-       output(1) = sum(upstream_grad)
+       call reduce_all_values(this, upstream_grad, size(upstream_grad,1), &
+            ns, output(1))
     else if(ns .eq. 1)then
        output(:) = upstream_grad(:,1)
     else
-       nth = kernel_team(this, n, ns)
        call reduce_samples(output, upstream_grad, n, ns, nth)
     end if
   end subroutine get_partial_add_val_sum
@@ -350,46 +375,56 @@ contains
     output = ptr
   end function get_partial_negate
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_negate_val(this, upstream_grad, output)
+  subroutine get_partial_negate_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
+    integer :: n, ns, nth
+
+    n = size(upstream_grad, 1)
+    ns = size(upstream_grad, 2)
+    nth = kernel_team(this, n, ns)
     if(size(upstream_grad,2).ne.size(output,2))then
        if(size(output,1).eq.1)then
-          output(1,1) = -sum(upstream_grad)
+          call reduce_all_values(this, upstream_grad, n, ns, output(1,1))
+          output(1,1) = -output(1,1)
        else
-          output(:,1) = -sum(upstream_grad, dim=2)
+          call reduce_samples(output(:, 1), upstream_grad, n, ns, nth)
+          output(:, 1) = -output(:, 1)
        end if
     else
        if(size(output,1).eq.1.and.size(output,1).ne.size(upstream_grad,1))then
-          output(1,:) = -sum(upstream_grad,1)
+          call sum_columns(output(1, :), upstream_grad, n, ns, nth)
+          output(1, :) = -output(1, :)
        else
           output = -upstream_grad
        end if
     end if
   end subroutine get_partial_negate_val
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_negate_val_sum(this, upstream_grad, output)
+  subroutine get_partial_negate_val_sum(this, upstream_grad, output)
     !! Fused partial+sum for negate: output(:,1) = -sum_over_samples(upstream_grad)
     implicit none
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: s, n_samples
+    integer :: n, ns, nth
 
-    n_samples = size(upstream_grad, 2)
-    if(size(output,1).eq.1 .and. size(upstream_grad,1).gt.1)then
-       output(1) = -sum(upstream_grad)
-    else if(n_samples .eq. 1)then
+    n = size(output)
+    ns = size(upstream_grad, 2)
+    nth = kernel_team(this, n, ns)
+    if(n .eq. 1 .and. size(upstream_grad,1) .gt. 1)then
+       call reduce_all_values(this, upstream_grad, size(upstream_grad,1), &
+            ns, output(1))
+       output(1) = -output(1)
+    else if(ns .eq. 1)then
        output(:) = -upstream_grad(:,1)
     else
-       output(:) = -upstream_grad(:,1)
-       do s = 2, n_samples
-          output(:) = output(:) - upstream_grad(:,s)
-       end do
+       call reduce_samples(output, upstream_grad, n, ns, nth)
+       output(:) = -output(:)
     end if
   end subroutine get_partial_negate_val_sum
 !###############################################################################
@@ -611,45 +646,54 @@ contains
     output = ptr
   end function get_partial_multiply_right
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_multiply_left_val(this, upstream_grad, output)
+  subroutine get_partial_multiply_left_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: i, s
+    integer :: i, s, n, ns, nth
+
+    n = size(output, 1)
+    ns = size(output, 2)
+    nth = kernel_team(this, n, ns)
     if(this%right_operand%is_scalar)then
-       do s = 1, size(output, 2)
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do s = 1, ns
           !$omp simd
-          do i = 1, size(output, 1)
+          do i = 1, n
              output(i,s) = upstream_grad(i,s) * this%right_operand%store(1,1)
           end do
        end do
     elseif(.not.this%left_operand%is_sample_dependent)then
-       do s = 1 , size(output, 2)
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do s = 1, ns
           !$omp simd
-          do i = 1 , size(output, 1)
+          do i = 1, n
              output(i,s) = upstream_grad(i,s) * this%right_operand%store(i,1)
           end do
        end do
     elseif(.not.this%right_operand%is_sample_dependent)then
-       do s = 1 , size(output, 2)
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do s = 1, ns
           !$omp simd
-          do i = 1 , size(output, 1)
+          do i = 1, n
              output(i,s) = upstream_grad(i,s) * this%right_operand%store(i,1)
           end do
        end do
-    elseif(size(upstream_grad,2).ne.size(output,2))then
-       do s = 1 , size(output, 2)
+    elseif(size(upstream_grad,2).ne.ns)then
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do s = 1, ns
           !$omp simd
-          do i = 1 , size(output, 1)
+          do i = 1, n
              output(i,s) = upstream_grad(i,s) * this%right_operand%val(i,1)
           end do
        end do
     else
-       do s = 1, size(output, 2)
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do s = 1, ns
           !$omp simd
-          do i = 1, size(output, 1)
+          do i = 1, n
              output(i,s) = upstream_grad(i,s) * this%right_operand%val(i,s)
           end do
        end do
@@ -705,33 +749,28 @@ contains
     end if
   end subroutine get_partial_multiply_left_val_sum
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_multiply_right_val_sum(this, upstream_grad, output)
+  subroutine get_partial_multiply_right_val_sum(this, upstream_grad, output)
     !! Fused partial+sum for multiply right: output(:,1) = sum_s(upstream*left_op)
     implicit none
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: s, n_samples
+    integer :: n, ns, nth
 
-    n_samples = size(upstream_grad, 2)
+    n = size(output)
+    ns = size(upstream_grad, 2)
+    nth = kernel_team(this, n, ns)
     if(this%left_operand%is_scalar)then
-       output(:) = upstream_grad(:,1)
-       do s = 2, n_samples
-          output(:) = output(:) + upstream_grad(:,s)
-       end do
-       output(:) = output(:) * this%left_operand%store(1,1)
+       call reduce_samples(output, upstream_grad, n, ns, nth)
+       output = output * this%left_operand%store(1,1)
     elseif(.not.this%left_operand%is_sample_dependent .or. &
          .not.this%right_operand%is_sample_dependent)then
-       output(:) = upstream_grad(:,1) * this%left_operand%val(:,1)
-       do s = 2, n_samples
-          output(:) = output(:) + upstream_grad(:,s) * this%left_operand%val(:,1)
-       end do
+       call reduce_mul_left(output, upstream_grad, this%left_operand%val, &
+            n, ns, nth)
     else
-       output(:) = upstream_grad(:,1) * this%left_operand%val(:,1)
-       do s = 2, n_samples
-          output(:) = output(:) + upstream_grad(:,s) * this%left_operand%val(:,s)
-       end do
+       call reduce_mul_full(output, upstream_grad, this%left_operand%val, &
+            n, ns, nth)
     end if
   end subroutine get_partial_multiply_right_val_sum
 !-------------------------------------------------------------------------------

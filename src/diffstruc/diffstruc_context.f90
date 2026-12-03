@@ -7,6 +7,7 @@
 !! pointer into a record (and a view of its storage) stays valid for as long
 !! as the record is live.
 submodule(diffstruc__types) diffstruc__context_impl
+  use diffstruc__threads, only: available_threads
   implicit none
 
 contains
@@ -673,29 +674,6 @@ contains
     nullify(ctx%state)
     ctx%gen = 1
   end subroutine destroy_context
-!###############################################################################
-
-
-!###############################################################################
-  module subroutine set_num_threads(ctx, n_threads)
-    !! Sets the thread count used by this context's kernels.
-    type(array_context_type), intent(in) :: ctx
-    integer, intent(in) :: n_threads
-
-    if(associated(ctx%state)) ctx%state%n_threads = max(0, n_threads)
-  end subroutine set_num_threads
-!###############################################################################
-
-
-!###############################################################################
-  module function get_num_threads(ctx) result(n_threads)
-    !! The thread count this context's kernels request (0 = OpenMP default).
-    type(array_context_type), intent(in) :: ctx
-    integer :: n_threads
-
-    n_threads = 0
-    if(associated(ctx%state)) n_threads = ctx%state%n_threads
-  end function get_num_threads
 !###############################################################################
 
 
