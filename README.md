@@ -193,28 +193,6 @@ value and checksum is unchanged.
 `test/test_tanh.f90` checks both the accuracy of `tanhf` against `tanh` and
 that their gradients agree.
 
-Known issues
-------------
-
-#### Compiler note: bracketed expressions and temporaries
-
-> **_WARNING:_** When chaining overloaded operators on `array_type`, expressions that use brackets to group intermediate results may cause compiler-generated temporaries to be created. For example:
->
-> ```fortran
-> y => (w * x)**2
-> ```
->
-> This pattern works correctly with **gfortran**, but can behave incorrectly with **flang** because the temporary result produced by `(w * x)` may not propagate the `is_temporary` flag correctly through the chained operator call, leading to incorrect gradient computation or memory issues.
->
-> The recommended safe pattern is to store intermediate results explicitly:
->
-> ```fortran
-> tmp => w * x
-> y => tmp**2
-> ```
->
-> This avoids reliance on compiler-specific handling of temporaries in operator-overloaded expressions and is the portable approach across all supported compilers.
-
 API documentation
 -----------------
 

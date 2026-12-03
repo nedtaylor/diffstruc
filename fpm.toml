@@ -15,7 +15,7 @@ macros = ["USE_BLAS"]   # remove or set to [] to disable BLAS acceleration
 source-dir="src"
 
 [dependencies]
-coreutils = { git = "https://github.com/nedtaylor/coreutils" }
+coreutils = { git = "https://github.com/nedtaylor/coreutils", branch = "development" }
 
 [fortran]
 implicit-typing = false

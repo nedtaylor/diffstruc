@@ -1395,8 +1395,18 @@ contains
              if(shared) then
                 call finish_shared_child(ctx, state, child, depth)
              else if(needs_recurse) then
-                call reverse_accumulate(child, upstream, depth + 1, &
-                     .true., uvalue)
+                if(has_uniform_partial(child%operation_id)) then
+                   call reverse_accumulate(child, upstream, depth + 1, &
+                        .true., uvalue)
+                else
+                   ! The child's value partial expects an upstream conformable
+                   ! with its value. Expand the scalar gradient before
+                   ! recursing into an operation the fast path cannot consume.
+                   upstream_full => acquire_scratch(ctx, [n_elem, n_samples])
+                   upstream_full = uvalue
+                   call reverse_accumulate(child, upstream_full, depth + 1)
+                   call release_scratch(ctx, upstream_full)
+                end if
              end if
              return
           case(op_tanh, op_squared, op_exp, op_negate)
@@ -1751,6 +1761,22 @@ contains
        has_sum_partial = .false.
     end select
   end function has_sum_partial
+!###############################################################################
+
+
+!###############################################################################
+  pure logical function has_uniform_partial(op)
+    !! Whether the uniform (scalar-upstream) fast path handles this operation.
+    integer, intent(in) :: op
+    !! Opcode of the node
+
+    select case(op)
+    case(op_sum_all_array, op_tanh, op_squared, op_exp, op_negate)
+       has_uniform_partial = .true.
+    case default
+       has_uniform_partial = .false.
+    end select
+  end function has_uniform_partial
 !###############################################################################
 
 

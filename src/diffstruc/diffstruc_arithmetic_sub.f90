@@ -438,25 +438,43 @@ contains
     type(array_type), pointer :: c
 
     integer :: n, ns, nth
+    logical :: a_is_scalar, b_is_scalar
 
-    if(b%is_scalar)then
+    ! Treat any [1,1] operand as a scalar, including user-allocated arrays and
+    ! reduced results whose derived `is_scalar` flag is still false.
+    a_is_scalar = a%is_scalar .or. &
+         (size(a%val,1) == 1 .and. size(a%val,2) == 1)
+    b_is_scalar = b%is_scalar .or. &
+         (size(b%val,1) == 1 .and. size(b%val,2) == 1)
+
+    ! Broadcast contract: scalar, column (one value per row), row (one value per
+    ! sample), or full element-wise; each branch applies exactly one of these.
+    if(b_is_scalar)then
        c => a%create_result()
        n = size(a%val, 1)
        ns = size(a%val, 2)
        nth = kernel_team(a, n, ns)
        call scale2(c%val, a%val, b%val(1,1), n, ns, nth)
+    elseif(a_is_scalar)then
+       c => b%create_result()
+       n = size(b%val, 1)
+       ns = size(b%val, 2)
+       nth = kernel_team(b, n, ns)
+       call scale2(c%val, b%val, a%val(1,1), n, ns, nth)
     elseif(.not.b%is_sample_dependent)then
        c => a%create_result()
        n = size(a%val, 1)
        ns = size(a%val, 2)
        nth = kernel_team(a, n, ns)
        call mul_col(c%val, a%val, b%val, n, ns, nth)
-    elseif(.not.a%is_sample_dependent)then
+    elseif(.not.a%is_sample_dependent .and. &
+         size(a%val,1) == size(b%val,1) .and. size(a%val,2) == 1)then
+       ! a is constant over samples: c(i,s) = a(i,1) * b(i,s)
        c => b%create_result()
        n = size(b%val, 1)
        ns = size(b%val, 2)
        nth = kernel_team(b, n, ns)
-       call scale2(c%val, b%val, a%val(1,1), n, ns, nth)
+       call mul_col(c%val, b%val, a%val, n, ns, nth)
     elseif(size(a%val,1).ne.size(b%val,1).and.size(a%val,2).eq.size(b%val,2))then
        if(size(a%val,1) .eq. 1)then
           c => b%create_result()
@@ -665,14 +683,6 @@ contains
              output(i,s) = upstream_grad(i,s) * this%right_operand%store(1,1)
           end do
        end do
-    elseif(.not.this%left_operand%is_sample_dependent)then
-       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
-       do s = 1, ns
-          !$omp simd
-          do i = 1, n
-             output(i,s) = upstream_grad(i,s) * this%right_operand%store(i,1)
-          end do
-       end do
     elseif(.not.this%right_operand%is_sample_dependent)then
        !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
        do s = 1, ns
@@ -715,8 +725,6 @@ contains
        call scale2(output, upstream_grad, this%left_operand%store(1,1), n, ns, nth)
     elseif(.not.this%left_operand%is_sample_dependent)then
        call mul_right_col(output, upstream_grad, this%left_operand%store, n, ns, nth)
-    elseif(.not.this%right_operand%is_sample_dependent)then
-       call mul_right_col(output, upstream_grad, this%left_operand%store, n, ns, nth)
     elseif(size(upstream_grad,2).ne.size(output,2))then
        call mul_right_col(output, upstream_grad, this%left_operand%store, n, ns, nth)
     else
@@ -739,8 +747,7 @@ contains
     if(this%right_operand%is_scalar)then
        call reduce_samples(output, upstream_grad, n, ns, nth)
        output = output * this%right_operand%val(1,1)
-    elseif(.not.this%left_operand%is_sample_dependent .or. &
-         .not.this%right_operand%is_sample_dependent)then
+    elseif(.not.this%right_operand%is_sample_dependent)then
        call reduce_mul_left(output, upstream_grad, this%right_operand%val, &
             n, ns, nth)
     else
@@ -764,8 +771,7 @@ contains
     if(this%left_operand%is_scalar)then
        call reduce_samples(output, upstream_grad, n, ns, nth)
        output = output * this%left_operand%store(1,1)
-    elseif(.not.this%left_operand%is_sample_dependent .or. &
-         .not.this%right_operand%is_sample_dependent)then
+    elseif(.not.this%left_operand%is_sample_dependent)then
        call reduce_mul_left(output, upstream_grad, this%left_operand%val, &
             n, ns, nth)
     else
