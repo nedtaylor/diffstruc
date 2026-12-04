@@ -49,10 +49,51 @@ program test_context
   case('release')
      call check_release_retention()
   case default
+     call check_default_context()
      call check_ownership()
   end select
 
 contains
+
+  subroutine check_default_context()
+    type(array_context_type) :: first, second, resolved
+    type(array_type) :: value
+    integer :: chunks, live_count, free_count
+
+    call new_context(first, n_threads=2)
+    call new_context(second, n_threads=3)
+    call set_default_context(first)
+    call value%allocate(array_shape=[2, 1])
+    resolved = context_of(value)
+    if(.not. associated(resolved%state, first%state)) then
+       write(*, *) 'array did not use the installed default context'
+       stop 1
+    end if
+
+    call set_default_context(second)
+    call context_stats(first, chunks, live_count, free_count)
+    if(live_count /= 0) then
+       write(*, *) 'replacing the default context did not release its records'
+       stop 1
+    end if
+    block
+      type(array_type) :: next_value
+      call next_value%allocate(array_shape=[2, 1])
+      resolved = context_of(next_value)
+      if(.not. associated(resolved%state, second%state)) then
+         write(*, *) 'array did not use the replacement default context'
+         stop 1
+      end if
+    end block
+
+    call reset_default_context()
+    call context_stats(second, chunks, live_count, free_count)
+    if(live_count /= 0) then
+       write(*, *) 'resetting the default context did not release its records'
+       stop 1
+    end if
+    call destroy_context(first)
+  end subroutine check_default_context
 
   subroutine make_released(handle)
     !! Builds a two-operand expression and releases its graph, handing back a
@@ -135,13 +176,15 @@ contains
 
   subroutine check_ownership()
     !! Verifies the non-owning handle semantics on a real computation.
+    real(real32) :: original_y(2)
     real(real32) :: before(2, 1), after(2, 1), gradient(2, 1)
     type(array_type) :: copy
 
     call x%allocate(array_shape=[2, 1])
     call y%allocate(array_shape=[2, 1])
+    original_y = [3.0_real32, 4.0_real32]
     x%val(:, 1) = [1.0_real32, 2.0_real32]
-    y%val(:, 1) = [3.0_real32, 4.0_real32]
+    y%val(:, 1) = original_y
     call x%set_requires_grad(.true.)
     call y%set_requires_grad(.true.)
 
@@ -173,6 +216,7 @@ contains
        stop 1
     end if
     gradient = x%grad%val
+    write(*, '(A,2F8.3)') ' d(x*y+x)/dx = ', gradient(:, 1)
 
     ! Releasing the graph keeps the root variables alive.
     g => x + y
@@ -186,8 +230,20 @@ contains
 
     write(*, '(A)') 'context ownership checks passed'
     write(*, '(A,2F8.3)') ' x = ', x%val(:, 1)
-    write(*, '(A,2F8.3)') ' y = ', y%val(:, 1)
+    write(*, '(A,2F8.3,A,2F8.3,A)') ' y = ', y%val(:, 1), &
+         ' (original y = ', original_y, ')'
     write(*, '(A,2F8.3)') ' d(x*y+x)/dx = ', gradient(:, 1)
+    if( any( &
+         abs( &
+              gradient(:, 1) - &
+              [original_y(1) + 1.0_real32, original_y(2) + 1.0_real32] &
+         ) > 1.0e-6_real32) ) then
+       write(*, *) 'gradient does not match expected values'
+       stop 1
+    else
+       write(*, *) 'gradient matches expected values (i.e. using original y, &
+            not the modified y)'
+    end if
   end subroutine check_ownership
 
 end program test_context

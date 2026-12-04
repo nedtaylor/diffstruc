@@ -689,7 +689,7 @@ contains
 
 
 !###############################################################################
-  subroutine set_default_context(ctx)
+  module subroutine set_default_context(ctx)
     !! Replaces this thread's default context.
     !!
     !! The previous default context is reset, releasing every node it owned;
@@ -709,7 +709,7 @@ contains
 
 
 !###############################################################################
-  subroutine reset_default_context()
+  module subroutine reset_default_context()
     !! Resets this thread's default context, releasing all its memory.
 
     call ensure_default_context()
