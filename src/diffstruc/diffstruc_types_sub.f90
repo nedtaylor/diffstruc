@@ -1096,7 +1096,7 @@ contains
 
 
 !###############################################################################
-  subroutine unary_add_mult_kernel(op, n_elem, n_samples, uvalue, t, &
+  module subroutine unary_add_mult_kernel(op, n_elem, n_samples, uvalue, t, &
        w, d, dd, dw, oa, nth)
     !! Unary partial, multiply partial and both reductions.
     !!
