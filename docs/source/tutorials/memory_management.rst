@@ -40,11 +40,15 @@ Lifecycle
    call x%set_requires_grad(.true.)
 
    f => x**2 + x
-   call f%grad_reverse(reset_graph=.true.)
+   call f%grad_reverse()
    print *, x%grad%val(:, 1)     ! 3.0, 5.0, 7.0
 
    call f%nullify_graph()        ! expression and its operands released
    call x%deallocate()           ! optional: give the input's storage back
+
+The old ``grad_reverse(reset_graph=...)`` argument has been removed; call ``grad_reverse()`` instead.
+The separate ``reset_graph()`` method still exists and releases the gradient side of a graph. ``grad_reverse()`` does not need a reset:
+the per-pass tag makes the first contribution to each accumulator overwrite stale contents.
 
 The nullify_graph Procedure
 ---------------------------
@@ -154,7 +158,7 @@ reuse the context's value buffers and stay in bounded memory:
 
    do i = 1, 1000
      f => x**2 + x
-     call f%grad_reverse(reset_graph=.true.)
+     call f%grad_reverse()
      call f%nullify_graph()       ! keeps memory flat
    end do
 

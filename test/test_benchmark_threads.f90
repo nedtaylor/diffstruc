@@ -206,7 +206,7 @@ contains
        loss => sum(y)
        t2 = wall_clock()
        loss%is_temporary = .false.
-       call loss%grad_reverse(reset_graph=.true.)
+       call loss%grad_reverse()
        t3 = wall_clock()
        if (r > 0) then
           chk = chk + x%grad%val(1,1)
@@ -276,7 +276,7 @@ contains
        loss => sum(y)
        t2 = wall_clock()
        loss%is_temporary = .false.
-       call loss%grad_reverse(reset_graph=.true.)
+       call loss%grad_reverse()
        t3 = wall_clock()
        if (r > 0) then
           chk = chk + x%grad%val(1,1)

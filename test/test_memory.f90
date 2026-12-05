@@ -43,7 +43,7 @@ program test_memory_detailed
      temp => x**2 + y * x + exp(x * 0.01_real32)
      call f%assign_and_deallocate_source(temp)
      f%is_temporary = .false.
-     call f%grad_reverse(reset_graph=.true.)
+     call f%grad_reverse()
      call f%nullify_graph()
      if (mod(i, 10) == 0) then
         write(*,'(A,I0)') "  Iteration ", i
@@ -80,7 +80,7 @@ program test_memory_detailed
            xgradgrad%is_temporary = .false.
         end if
      else
-        call temp%grad_reverse(reset_graph=.true.)
+        call temp%grad_reverse()
      end if
 
      ! Explicit cleanup of temp (THIS IS KEY TO AVOIDING LEAKS)

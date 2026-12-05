@@ -91,7 +91,7 @@ program test_benchmark_reverse
         y => squared(W * x + b)
         loss => sum(y)
         loss%is_temporary = .false.
-        call loss%grad_reverse(reset_graph=.true.)
+        call loss%grad_reverse()
 
         ! Save checksum from first pass for correctness reference
         if(first_pass)then
@@ -167,7 +167,7 @@ program test_benchmark_reverse
         y2 => tanh(W2 * h + b2)
         loss2 => sum(y2)
         loss2%is_temporary = .false.
-        call loss2%grad_reverse(reset_graph=.true.)
+        call loss2%grad_reverse()
 
         if(first_pass)then
            ref_checksum_b = 0.0_real32
@@ -225,7 +225,7 @@ program test_benchmark_reverse
         y => squared(a1 + a2)
         loss => sum(y)
         loss%is_temporary = .false.
-        call loss%grad_reverse(reset_graph=.true.)
+        call loss%grad_reverse()
 
         if(first_pass)then
            ref_checksum_c = 0.0_real32

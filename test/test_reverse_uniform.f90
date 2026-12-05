@@ -71,7 +71,7 @@ contains
 
     loss => sum(y)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     do i = 1, size(w%val, 1)
        expected = 0.0_real32
@@ -166,7 +166,7 @@ contains
 
     loss => sum(w * x)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     do i = 1, size(w%val, 1)
        expected = 0.0_real32
@@ -228,7 +228,7 @@ contains
 
     loss => sum(w * x)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     do i = 1, size(x%val, 1)
        expected = 0.0_real32
@@ -278,7 +278,7 @@ contains
 
     loss => sum(y)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     do i = 1, size(w%val, 1)
        expected = 0.0_real32
@@ -346,7 +346,7 @@ contains
 
     loss => sum(y)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     do s = 1, size(x%val, 2)
        do i = 1, size(x%val, 1)
@@ -397,7 +397,7 @@ contains
 
     loss => sum(s * x)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     expected = 0.0_real32
     do j = 1, size(x%val, 2)
@@ -453,7 +453,7 @@ contains
 
     loss => sum(sum(w) * x)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     expected = 0.0_real32
     do j = 1, size(x%val, 2)
@@ -512,7 +512,7 @@ contains
     t => w * x
     loss => sum(t) + sum(t)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     do i = 1, size(w%val, 1)
        expected = 0.0_real32
@@ -562,7 +562,7 @@ contains
 
     loss => sum(x)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     do s = 1, size(x%val, 2)
        do i = 1, size(x%val, 1)

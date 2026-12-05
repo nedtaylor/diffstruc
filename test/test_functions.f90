@@ -46,14 +46,14 @@ program test_functions
   ! Compute second derivatives (Hessian)
   write(*,*) "Computing Hessian matrix..."
   call x%set_direction([1._real32, 1._real32])
-  call grad1%grad_reverse( reset_graph=.true. )
+  call grad1%grad_reverse()
   if(associated(x%grad)) then
      hessian1 => x%grad
      write(*,*) "  d^2f/dx1dx1 =", hessian1%val(1,1)
      write(*,*) "  d^2f/dx1dx2 =", hessian1%val(2,1)
   end if
 
-  call grad2%grad_reverse( reset_graph=.true. )
+  call grad2%grad_reverse()
   if(associated(x%grad)) then
      hessian2 => x%grad
      write(*,*) "  d^2f/dx2dx1 =", hessian2%val(1,1)
@@ -188,7 +188,7 @@ program test_functions
   f => dot_product(x, y)
   f%is_temporary = .false.
   write(*,*) "Function value f =", f%val(1,1)
-  call f%grad_reverse( reset_graph=.true. )
+  call f%grad_reverse()
   if(associated(x%grad)) then
      write(*,*) "Gradient w.r.t x:"
      write(*,*) "  df/dx1 =", x%grad%val(1,1)

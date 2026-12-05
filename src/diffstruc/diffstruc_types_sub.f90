@@ -672,13 +672,11 @@ contains
 
 
 !###############################################################################
-  module subroutine grad_reverse(this, reset_graph)
+  module subroutine grad_reverse(this)
     !! Reverse-mode differentiation: accumulates the gradient of this array
     !! with respect to every variable in its graph.
     class(array_type), intent(inout) :: this
     !! Array to differentiate
-    logical, intent(in), optional :: reset_graph
-    !! Whether to clear existing gradients first
 
     ! Local variables
     type(array_type), pointer :: node, grad
@@ -688,9 +686,6 @@ contains
     logical :: has_sharing
 
     node => live(this)
-    if(present(reset_graph)) then
-       if(reset_graph) continue
-    end if
     ctx = context_of_node(node)
     state => context_state_of(ctx)
 
