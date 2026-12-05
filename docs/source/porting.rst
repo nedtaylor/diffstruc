@@ -164,8 +164,7 @@ Calling code
   ``reset_graph=`` argument.
 * ``%val`` is a pointer view: use ``associated(x%val)`` rather than
   ``allocated(x%val)``, and never deallocate it.
-* ``nullify_graph(ignore_ownership=...)`` still accepts the argument, but it is
-  ignored: ownership is not tracked per handle.
+* ``nullify_graph()`` no longer accepts the ``ignore_ownership`` argument.
 * Helpers that replacement code may find useful: ``context_of``, ``canonical``,
   ``live``, ``default_context``, ``reset_default_context``, ``set_shape``, and
   the ``tanhf`` operation (approximate, see the README).
@@ -259,8 +258,7 @@ Ownership and lifetime rules
   ``fix_pointer``. The context releases operands; nothing is reference counted.
 * Do not keep a pointer to ``c%val`` beyond the life of the graph. Use
   ``c%extract(values)`` or assign to a Fortran array to keep the numbers.
-* ``nullify_graph(ignore_ownership=...)`` is accepted but ignored; ownership is
-  not tracked per handle.
+* ``nullify_graph()`` no longer accepts the ``ignore_ownership`` argument.
 
 Verification
 ~~~~~~~~~~~~

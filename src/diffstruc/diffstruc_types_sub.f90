@@ -2147,18 +2147,14 @@ contains
 
 
 !###############################################################################
-  module subroutine nullify_graph(this, ignore_ownership)
+  module subroutine nullify_graph(this)
     !! Releases the graph structure rooted at this array.
     !!
     !! Operand and gradient records are returned to the context and the links
     !! are nullified. Root variables of the graph are kept alive: they are the
-    !! persistent inputs a caller builds new expressions from. The optional
-    !! `ignore_ownership` argument is accepted for source compatibility; the
-    !! context owns every record, so ownership never restricts the release.
+    !! persistent inputs a caller builds new expressions from.
     class(array_type), intent(inout), target :: this
     !! Root of the graph to release
-    logical, intent(in), optional :: ignore_ownership
-    !! Ignored; retained for source compatibility
 
     ! Local variables
     type(array_type), pointer :: node
