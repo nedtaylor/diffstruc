@@ -2512,7 +2512,14 @@ contains
     c%get_partial_left => get_partial_exp
     c%get_partial_left_val => get_partial_exp_val
     c%get_partial_left_val_sum => get_partial_exp_val_sum
-    call link_unary(c, a, 'exp')
+    if(a%requires_grad) then
+       c%requires_grad = .true.
+       c%is_forward = a%is_forward
+       call set_operation(c, 'exp')
+       c%left_operand => na
+    else
+       call set_operation(c, 'exp')
+    end if
   end function exp_array
 !-------------------------------------------------------------------------------
   function get_partial_exp(this, upstream_grad) result(output)
@@ -2588,7 +2595,14 @@ contains
     end do
     c%get_partial_left => get_partial_log
     c%get_partial_left_val => get_partial_log_val
-    call link_unary(c, a, 'log')
+    if(a%requires_grad) then
+       c%requires_grad = .true.
+       c%is_forward = a%is_forward
+       call set_operation(c, 'log')
+       c%left_operand => na
+    else
+       call set_operation(c, 'log')
+    end if
   end function log_array
 !-------------------------------------------------------------------------------
   function get_partial_log(this, upstream_grad) result(output)
@@ -2615,51 +2629,6 @@ contains
        end do
     end do
   end subroutine get_partial_log_val
-!###############################################################################
-
-
-!###############################################################################
-  subroutine link_unary(c, a, operation)
-    !! Records the graph edge of a unary elementwise operation.
-    type(array_type), pointer, intent(inout) :: c
-    !! Result node
-    class(array_type), intent(in), target :: a
-    !! Operand
-    character(len=*), intent(in) :: operation
-    !! Operation name
-
-    if(a%requires_grad) then
-       c%requires_grad = .true.
-       c%is_forward = a%is_forward
-       c%operation = operation
-       c%left_operand => canonical(a)
-    else
-       c%operation = operation
-    end if
-  end subroutine link_unary
-!###############################################################################
-
-
-!###############################################################################
-  subroutine link_binary(c, a, b, operation)
-    !! Records the graph edges of a binary elementwise operation.
-    type(array_type), pointer, intent(inout) :: c
-    !! Result node
-    class(array_type), intent(in), target :: a, b
-    !! Operands
-    character(len=*), intent(in) :: operation
-    !! Operation name
-
-    if(a%requires_grad .or. b%requires_grad) then
-       c%requires_grad = .true.
-       c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = operation
-       c%left_operand => canonical(a)
-       c%right_operand => canonical(b)
-    else
-       c%operation = operation
-    end if
-  end subroutine link_binary
 !###############################################################################
 
 

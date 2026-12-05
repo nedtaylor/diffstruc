@@ -23,8 +23,6 @@ are bit-for-bit the same as the serial build:
 .. code-block:: bash
 
    fpm build --profile release --flag "-fopenmp"
-   # or: OPENMP=1 sh scripts/build_lib.sh
-
    cmake -S . -B build -DUSE_OPENMP=ON
 
 Per-context control:
@@ -123,22 +121,31 @@ Per-kernel ceilings measured with the same loop shapes:
 | elementwise `a+a`, 64 MiB | 2.8 ms | 0.86 ms (3.3x, memory-limited) |
 | elementwise `a+a`, 256 KiB | 6 us | 46 us (region overhead dominates) |
 
-`benchmark/threads.sh` measures chain A and chain B with `system_clock` (wall
-clock; `cpu_time` returns process CPU time, the sum over threads) for
-`OMP_NUM_THREADS=1,2,4,8`, prints the checksums, and reports the speed-up
-against the first thread count:
+`test/test_benchmark_threads.f90` measures chain A and chain B with
+`system_clock` (wall clock; `cpu_time` returns process CPU time, the sum over
+threads) for different `OMP_NUM_THREADS` values, prints the checksums, and
+reports the speed-up against the first thread count. Run it with fpm after
+building with OpenMP (the `fpm build --profile release --flag "-fopenmp"`
+command from the section above); otherwise it measures the serial build:
 
 .. code-block:: bash
 
-   sh benchmark/threads.sh
-   THREADS="1 4 8" sh benchmark/threads.sh
+   OMP_NUM_THREADS=1 fpm test test_benchmark_threads
+   OMP_NUM_THREADS=4 fpm test test_benchmark_threads
+   OMP_NUM_THREADS=8 fpm test test_benchmark_threads
 
-Chain A and chain B scaling for 1/2/4/8 threads, including the current
-measurements and per-doubling targets, is documented in
-`benchmark/README.md`. Blocked reductions are always used and are deterministic
-across thread counts: the checksums are identical for 1/2/4/8 threads. Run the
-sweep on an idle machine -- under load the parallel and serial runs both
-degrade.
+or use the CMake-generated executable:
+
+.. code-block:: bash
+
+   OMP_NUM_THREADS=1 build/test/test_benchmark_threads
+   OMP_NUM_THREADS=4 build/test/test_benchmark_threads
+   OMP_NUM_THREADS=8 build/test/test_benchmark_threads
+
+Chain A and chain B scaling for 1/2/4/8 threads can be compared from those
+runs. Blocked reductions are always used and are deterministic across thread
+counts: the checksums are identical for 1/2/4/8 threads. Run the sweep on an
+idle machine -- under load the parallel and serial runs both degrade.
 
 Future work
 -----------

@@ -149,6 +149,15 @@ add the preprocessor definition:
 
 More on the accuracy trade-off is in the project README.
 
+OpenMP Build
+~~~~~~~~~~~~
+
+To enable the optional OpenMP kernels with fpm, pass the compiler flag:
+
+.. code-block:: bash
+
+   fpm build --profile release --flag "-fopenmp"
+
 Development Build
 ~~~~~~~~~~~~~~~~~
 
@@ -178,6 +187,12 @@ In the repository main directory, create a build directory and run CMake:
 
 This will compile the library using CMake's default settings.
 The library files will be installed to the default local location (usually ``~/.local/``).
+
+To enable the optional OpenMP kernels, configure with:
+
+.. code-block:: bash
+
+   cmake -S . -B build -DUSE_OPENMP=ON
 
 
 Testing the Installation

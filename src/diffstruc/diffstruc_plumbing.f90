@@ -79,6 +79,12 @@ contains
 
     nullify(node)
     if(this%id <= 0) return
+    ! Resolve the owning context and reject stale handles before touching
+    ! `this%self`: a context reset deallocates the registry chunks, so the
+    ! record `self` points at may no longer exist.
+    ctx = context_of(this)
+    state => context_state_of(ctx)
+    if(this%gen /= state%gen) return
     ! Fast path: a bound handle remembers the record it views, so no registry
     ! lookup is needed. The id check rejects a record the context released.
     if(associated(this%self)) then
@@ -87,9 +93,6 @@ contains
           return
        end if
     end if
-    ctx = context_of(this)
-    state => context_state_of(ctx)
-    if(this%gen /= state%gen) return
     node => find_node(ctx, this%id)
   end function canonical
 !###############################################################################

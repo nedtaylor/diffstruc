@@ -4,8 +4,10 @@ program test_benchmark_threads
   !! The size sweep starts at 64 KiB per node and ends at 32 MiB, so the small
   !! sizes show where the per-node parallel regions stop paying off and the
   !! large sizes show the steady-state scaling.  Run it under different
-  !! `OMP_NUM_THREADS` values (see `benchmark/threads.sh`) and compare the
-  !! reported times; the checksum column must not change.
+  !! `OMP_NUM_THREADS` values (`OMP_NUM_THREADS=4 fpm test
+  !! test_benchmark_threads`, after building with
+  !! `fpm build --profile release --flag "-fopenmp"`) and compare the reported
+  !! times; the checksum column must not change.
   !!
   !! Chains:
   !!   A - loss = sum((W*x+b)^2)

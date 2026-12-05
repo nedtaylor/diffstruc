@@ -3,13 +3,15 @@ Memory Management
 
 Every record, value buffer, gradient and scratch buffer belongs to a context
 (``array_context_type``). An ``array_type`` is a non-owning handle: it carries
-an id plus views into that memory. Copying a handle copies the views, never the
-storage, and no handle has a finaliser or a reference count.
+an id, views of the context-owned value, gradient and operand data, and copies
+of small metadata arrays (shape, indices, mask and directions). Copying a
+handle copies the views and metadata, never the value storage, and no handle
+has a finaliser or a reference count.
 
 This means the usual Fortran cleanup rule is inverted: you do not free values,
 and you must not call ``deallocate`` on a pointer result. You release *regions*
 of the context, either explicitly (``nullify_graph``/``deallocate``) or in bulk
-(``reset``).
+(``reset_default_context()`` or ``reset_context(ctx)``).
 
 What the context owns
 ---------------------
@@ -80,6 +82,7 @@ Releasing whole regions
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 * ``reset_default_context()`` releases every record the global context owns.
+* ``reset_context(ctx)`` releases every record a named context owns.
 * ``checkpoint_context(ctx)`` marks a point and ``rollback_context(ctx)``
   releases every node created after it, without invalidating earlier records.
   This is what the reverse-mode scratch region uses internally.

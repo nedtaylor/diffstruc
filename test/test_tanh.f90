@@ -2,8 +2,8 @@ program test_tanh
   !! Compares the accurate `tanh` with the fast `tanhf` operation.
   !!
   !! `tanh` uses the libm `tanhf` and reproduces the reference results bit for
-  !! bit. `tanhf` uses a vectorised approximation with about one ulp of real32
-  !! of absolute error and is several times faster. Both are public operations
+  !! bit. `tanhf` uses a vectorised approximation with a maximum absolute
+  !! error of 8.5e-5 and is several times faster. Both are public operations
   !! with identical graph structure and gradients, so they can be swapped by
   !! changing the call; building with `-DDIFFSTRUC_FAST_TANH` also makes
   !! `tanh` itself use the fast kernel.
