@@ -9,6 +9,7 @@ program test_context
   !!   stale    -- use a handle to a node the context has released
   !!   recycled -- use a released handle after its slot was reused
   !!   guard    -- use a handle that was never bound to a node
+  !!   reset    -- use a handle after its whole context was reset
   use coreutils, only: real32
   use diffstruc
   implicit none
@@ -46,6 +47,16 @@ program test_context
      ! This must abort: the handle was never bound to a node.
      call x%set_shape([2, 1])
      write(*, *) 'unbound handle was accepted'
+  case('reset')
+     ! A context reset deallocates every registry chunk. A handle that was
+     ! bound before the reset must be rejected by the generation check, not
+     ! dereferenced through its stale `self` pointer.
+     call x%allocate(array_shape=[2, 1])
+     x%val = 1.0_real32
+     call reset_default_context()
+     ! This must abort: the handle's record no longer exists.
+     call x%set_shape([2, 1])
+     write(*, *) 'handle to a reset context was accepted'
   case('release')
      call check_release_retention()
   case default
@@ -92,6 +103,11 @@ contains
        write(*, *) 'resetting the default context did not release its records'
        stop 1
     end if
+
+    ! Compile and runtime check for the exported context lifecycle helpers.
+    call checkpoint_context(first)
+    call rollback_context(first)
+    call reset_context(first)
     call destroy_context(first)
   end subroutine check_default_context
 
@@ -242,7 +258,7 @@ contains
        stop 1
     else
        write(*, *) 'gradient matches expected values (i.e. using original y, &
-            not the modified y)'
+            &not the modified y)'
     end if
   end subroutine check_ownership
 

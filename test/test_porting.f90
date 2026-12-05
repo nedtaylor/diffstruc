@@ -194,7 +194,7 @@ contains
   end subroutine check_custom_operation
 
   function my_square(a) result(c)
-    !! Minimal custom operation following docs/source/tutorials/operations.rst.
+    !! Minimal custom operation using the graph partial for reverse mode.
     class(array_type), intent(in), target :: a
     type(array_type), pointer :: c
 
@@ -223,7 +223,9 @@ contains
   end function my_square_partial
 
   pure subroutine my_square_partial_val(this, upstream_grad, output)
-    !! Value partial derivative (reserved for built-in operations).
+    !! Optional value partial. Custom operations use it only when the node sets
+    !! value_partial_ok = .true.; this test leaves that unset, so reverse mode
+    !! takes the graph partial above.
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output

@@ -81,12 +81,17 @@ The interface for the ``get_partial_left_val`` and ``get_partial_right_val`` fun
   end interface
 
 The former set are used for forward mode differentiation, while the latter are
-used for reverse mode differentiation by the library's built-in operations.
-Reverse mode dispatches on ``c%operation``, so a **custom** operation must give
-itself a name that is not a built-in operation name; for an unrecognised name
-reverse mode uses the graph partial (``get_partial_left``/``get_partial_right``),
-which is always correct. The value partials are an optimisation that the engine
-only trusts for the operations it ships with.
+used for reverse mode by built-in operations (and by custom operations that opt
+in, see below).
+The engine stores both the operation name (``c%operation``) and an integer
+opcode, and reverse mode dispatches on the opcode. A **custom** operation must
+give itself a name that is not a built-in operation name; use
+``call set_operation(c, 'my_op')`` to set the name and opcode consistently, or
+assign ``c%operation`` directly and leave the opcode at ``op_none``. Without
+the value-partial opt-in, reverse mode uses the graph partial
+(``get_partial_left``/``get_partial_right``), which is always correct. The value
+partials are an optimisation: the engine trusts them for built-in operations,
+and for a custom operation when the node sets ``value_partial_ok = .true.``.
 
 Depending on the operation, you might only need to define one of these (priority is given to the left operand if only one is defined). Reverse mode only
 needs one of ``get_partial_left`` / ``get_partial_right`` for each operand that
@@ -126,12 +131,15 @@ Focus on the parts marked with comments.
 
       c%get_partial_left => get_partial_left_custom_op
       c%get_partial_left_val => get_partial_left_custom_op_val
+      c%value_partial_ok = .true.   ! opt in to the value partial
       if(a%requires_grad) then
         c%requires_grad = .true.
         c%is_forward = a%is_forward
-        !! Use a name that no built-in operation uses, otherwise reverse mode
-        !! would dispatch to the built-in derivative for that name.
-        c%operation = 'my_cos'
+        !! Use a name that no built-in operation uses. set_operation sets the
+        !! name and opcode consistently; direct c%operation assignment leaves
+        !! the opcode at op_none. The value partial is used here because
+        !! value_partial_ok is set above.
+        call set_operation(c, 'my_cos')
         c%left_operand => a
       end if
     end function my_custom_op

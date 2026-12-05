@@ -84,12 +84,13 @@ This runs a set of test programs (found within the test/ directory) to ensure th
 
 ### Context-owned arrays
 
-`array_type` is a lightweight, non-owning handle to an array node. All memory
--- node records, values, gradients, shapes and forward-mode seeds -- belongs to
-an `array_context_type`. A handle carries only the id of its node, the context
-generation it was bound in, and views of the context-owned data. Copying a
-handle therefore never copies or frees storage, and no destructor, finaliser or
-reference count is needed.
+`array_type` is a lightweight, non-owning handle to an array node. All autodiff
+state -- node records, values, gradients and forward-mode seeds -- belongs to
+an `array_context_type`. A handle carries the id of its node, the context
+generation it was bound in, views of the context-owned value, gradient and
+operand data, and copies of the small metadata arrays (shape, indices, mask and
+directions) taken when it is bound. Copying a handle therefore never copies or
+frees value storage, and no destructor, finaliser or reference count is needed.
 
 ```fortran
 use diffstruc, only: real32, array_type
@@ -102,7 +103,7 @@ x%val(:, 1) = [1.0_real32, 2.0_real32]
 call x%set_requires_grad(.true.)
 
 f => x**2 + x
-call f%grad_reverse(reset_graph=.true.)
+call f%grad_reverse()
 print *, x%grad%val(:, 1)     ! 3.0, 5.0
 call f%nullify_graph()        ! releases the expression nodes
 ```
@@ -119,12 +120,15 @@ Semantics:
   Root variables (nodes marked `requires_grad` with no operands) are kept, so
   they can be reused to build the next expression. Other nodes are released and
   any handle that still refers to them is detected as stale.
-- `reset_graph` only touches gradients: variable gradients are zeroed and
-  transient gradient records are released.
+- The `reset_graph()` method only touches gradients: variable gradients are
+  zeroed and transient gradient records are released. The old
+  `grad_reverse(reset_graph=...)` argument has been removed; call
+  `grad_reverse()` instead. Each reverse pass overwrites the gradients it
+  reaches on its first contribution.
 - `deallocate` returns that handle's node storage to its context and unbinds
   the handle; calling it after `nullify_graph` is a harmless no-op. It never
-  releases the whole context: use `reset_default_context()` (or `reset` on a
-  named context) for that.
+  releases the whole context: use `reset_default_context()`, or
+  `reset_context(ctx)` for a named context.
 - The context bumps a generation counter on reset. A handle bound before the
   reset is rejected with a diagnostic instead of being dereferenced, and a
   handle that was never bound is rejected the same way.
@@ -137,8 +141,8 @@ invalidating records created before it.
 
 The legacy ownership members (`owns_left_operand`, `owns_right_operand`,
 `owns_gradient`, `fix_pointer`) and the type finaliser have been removed.
-See `MIGRATION_VERIFICATION.md` for the migration record, the verification
-matrix and the source audit.
+See `docs/source/porting.rst` for the migration checklist and the verification
+notes.
 Expression temporaries are released by `nullify_graph` or by a context reset.
 `assign_and_deallocate_source` copies its source into a record of its own and
 releases the source node when the source is a disposable temporary.
@@ -151,8 +155,6 @@ elements:
 call w%allocate(array_shape=[rows, cols, 1], source=matrix, &
      sample_dependent=.false., temporary=.false.)
 ```
-
-See `docs/source/porting.rst` for the full migration checklist.
 
 ### Parallelism
 

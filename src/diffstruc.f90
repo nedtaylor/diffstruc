@@ -5,12 +5,15 @@ module diffstruc
        diffstruc__default_max_recursion_depth, diffstruc__parallel_min_elems
   use diffstruc__types, only: &
        array_type, array_context_type, default_context, &
-       set_default_context, reset_default_context, get_partial, &
+       set_default_context, reset_default_context, &
+       checkpoint_context, rollback_context, reset_context, &
+       get_partial, &
        new_context, destroy_context, &
        set_max_recursion_depth, &
        context_of, &
        canonical, live, context_stats, set_operation, &
-       discard_sources, operator(+), operator(-), operator(*), operator(/), operator(**), &
+       discard_sources, &
+       operator(+), operator(-), operator(*), operator(/), operator(**), &
        sum, mean, spread, unspread, exp, log
   use diffstruc__threads, only: &
        set_num_threads, get_num_threads, team_size_for, kernel_team, &
@@ -41,6 +44,7 @@ module diffstruc
   public :: array_type, get_partial
   public :: array_context_type, default_context
   public :: set_default_context, reset_default_context
+  public :: checkpoint_context, rollback_context, reset_context
   public :: new_context, destroy_context, set_num_threads, get_num_threads
   public :: set_max_recursion_depth, team_size_for
   public :: context_of, canonical, live, kernel_team, effective_threads, discard_sources

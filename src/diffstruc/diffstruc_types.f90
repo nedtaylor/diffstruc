@@ -20,6 +20,7 @@ module diffstruc__types
 
   public :: array_type, array_context_type, get_partial
   public :: default_context, set_default_context, reset_default_context
+  public :: checkpoint_context, rollback_context, reset_context
   public :: new_context, destroy_context
   public :: set_max_recursion_depth
   public :: canonical, constant_node, context_of, live, discard_sources
@@ -217,11 +218,13 @@ module diffstruc__types
   type :: array_type
      !! A lightweight, non-owning handle to an autodiff array.
      !!
-     !! The first four components identify the context-owned node record.
-     !! Every remaining component is a view: a pointer into storage owned by
-     !! that node's context, or a pointer to another context-owned node. A
-     !! handle never owns what it points at, so no destructor, finaliser or
-     !! reference count is needed.
+     !! The first components identify the context-owned node record. Value
+     !! storage, gradients and operand links are views: pointers into storage
+     !! owned by that node's context, or pointers to another context-owned
+     !! node. Small metadata arrays (shape, indices, mask and forward-mode
+     !! directions) are copied into the handle when it is bound. A handle never
+     !! owns value storage, so no destructor, finaliser or reference count is
+     !! needed.
      integer :: id = 0
      !! The id of the referenced node record (zero when unbound)
      integer :: slot = 0
@@ -234,7 +237,7 @@ module diffstruc__types
      integer :: rank = 0
      !! Rank of the array
      integer, dimension(:), allocatable :: shape
-     !! Shape of the array (context-owned)
+     !! Shape of the array (copied into a bound handle)
      integer :: size = 0
      !! Number of elements per sample
      logical :: sample_dependent_flag = .true.
@@ -252,11 +255,11 @@ module diffstruc__types
      real(real32), dimension(:, :), contiguous, pointer :: val => null()
      !! View of `store` for handle-based access (never owns memory)
      integer, dimension(:), allocatable :: indices
-     !! Indices used for gradient accumulation
+     !! Indices used for gradient accumulation (copied into a bound handle)
      integer, dimension(:, :), allocatable :: adj_ja
      !! Auxiliary integer data for an operation
      logical, dimension(:, :), allocatable :: mask
-     !! Mask data for an operation
+     !! Mask data for an operation (copied into a bound handle)
      logical :: requires_grad = .false.
      !! Whether this node is an independent variable of the graph
      logical :: value_partial_ok = .false.
@@ -283,9 +286,10 @@ module diffstruc__types
      !! Accumulation-pass tag: a gradient is overwritten on its first
      !! contribution in a backward pass and added to afterwards
      real(real32), dimension(:), allocatable :: direction
-     !! Forward-mode seed direction (context-owned)
+     !! Forward-mode seed direction (copied into a bound handle)
      real(real32), dimension(:,:), allocatable :: directions
-     !! Forward-mode seed directions (element, direction; context-owned)
+     !! Forward-mode seed directions (element, direction; copied into a bound
+     !! handle)
 
      procedure(get_partial), pass(this), pointer :: get_partial_left => null()
      !! Partial derivative with respect to the left operand

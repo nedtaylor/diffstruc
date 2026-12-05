@@ -36,6 +36,8 @@ add_test(NAME test_context_recycled COMMAND test_context recycled)
 set_tests_properties(test_context_recycled PROPERTIES WILL_FAIL TRUE)
 add_test(NAME test_context_guard COMMAND test_context guard)
 set_tests_properties(test_context_guard PROPERTIES WILL_FAIL TRUE)
+add_test(NAME test_context_reset COMMAND test_context reset)
+set_tests_properties(test_context_reset PROPERTIES WILL_FAIL TRUE)
 
 # A consumed loss must not retain its root gradient record across iterations.
 add_test(NAME test_context_release COMMAND test_context release)
