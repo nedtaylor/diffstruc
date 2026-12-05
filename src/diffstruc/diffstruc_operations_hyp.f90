@@ -77,7 +77,6 @@ contains
     type(array_type), pointer :: c
     type(array_type), pointer :: na, nc
     integer :: i, s, nth
-    real(real32) :: av, x2, p, q
 
     na => canonical(a)
     c => a%create_result()
@@ -87,17 +86,7 @@ contains
     do s = 1, size(na%store, 2)
        !$omp simd
        do i = 1, size(na%store, 1)
-#ifdef DIFFSTRUC_FAST_TANH
-          av = max(-4.9_real32, min(4.9_real32, na%store(i,s)))
-          x2 = av * av
-          p = av * (135135.0_real32 + x2 * (17325.0_real32 + x2 * &
-               (378.0_real32 + x2)))
-          q = 135135.0_real32 + x2 * (62370.0_real32 + x2 * &
-               (3150.0_real32 + x2 * 28.0_real32))
-          nc%store(i,s) = max(-1.0_real32, min(1.0_real32, p / q))
-#else
           nc%store(i,s) = tanh(na%store(i,s))
-#endif
        end do
     end do
     !c%val = tanh(a%val)

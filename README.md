@@ -188,12 +188,6 @@ f => tanh(x)     ! accurate, bit-identical to the reference implementation
 g => tanhf(x)    ! fast approximation, same API and gradients
 ```
 
-A build can also switch the library's own `tanh` to the fast kernel with the
-preprocessor option `-DDIFFSTRUC_FAST_TANH` (for example
-`fpm build --flag "-DDIFFSTRUC_FAST_TANH"`). With the option, chain B of the
-reverse benchmark falls from 0.394 ms to 0.299 ms; without it every printed
-value and checksum is unchanged.
-
 `test/test_tanh.f90` checks both the accuracy of `tanhf` against `tanh` and
 that their gradients agree.
 

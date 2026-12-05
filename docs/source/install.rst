@@ -139,15 +139,8 @@ In the repository main directory, run:
 
 This will compile the library with optimization flags for production use.
 
-To build the approximate hyperbolic tangent kernel (``tanhf`` in place of
-``tanh``, about ten times faster with a maximum absolute error of 8.5e-5),
-add the preprocessor definition:
-
-.. code-block:: bash
-
-   fpm build --profile release --flag "-DDIFFSTRUC_FAST_TANH"
-
-More on the accuracy trade-off is in the project README.
+The optional approximate operation ``tanhf`` is available alongside the
+accurate ``tanh``; see the project README for the accuracy trade-off.
 
 OpenMP Build
 ~~~~~~~~~~~~
