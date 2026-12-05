@@ -43,7 +43,7 @@ set(BUILD_TESTS OFF)
 FetchContent_Declare(
     coreutils
     GIT_REPOSITORY https://github.com/nedtaylor/coreutils.git
-    GIT_TAG        main
+    GIT_TAG        v0.2.0
     FIND_PACKAGE_ARGS NAMES coreutils
 )
 FetchContent_MakeAvailable(coreutils)
