@@ -512,10 +512,9 @@ module diffstruc__types
        logical, intent(in), optional :: leaves
      end subroutine discard_sources
 
-     module subroutine nullify_graph(this, ignore_ownership)
+     module subroutine nullify_graph(this)
        !! Releases the graph structure rooted at this array
        class(array_type), intent(inout), target :: this
-       logical, intent(in), optional :: ignore_ownership
      end subroutine nullify_graph
 
      module subroutine release_expression(this)

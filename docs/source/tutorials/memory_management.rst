@@ -67,9 +67,6 @@ Root variables are nodes with ``requires_grad = .true.`` and no operands, i.e.
 the arrays the caller allocated. That is why ``x`` above survives and can be
 reused for the next expression.
 
-The optional ``ignore_ownership`` argument is accepted for source
-compatibility. It has no effect: ownership is not tracked per handle.
-
 The deallocate Procedure
 ------------------------
 
