@@ -33,8 +33,9 @@ To build and use diffstruc, you need:
 
 3. **coreutils** - (dependency handled automatically by fpm) https://github.com/nedtaylor/coreutils
 
-.. important::
-   diffstruc is known to be **incompatible** with all versions of the gfortran compiler below ``14.3.0`` due to issues with the calling of the ``final`` procedure of ``array_type``.
+.. note::
+   Use a current compiler release; the tested versions are listed under
+   `Supported Compilers`_ below.
 
 fpm is the recommended build system for diffstruc due to its simplicity and ease of use with Fortran projects.
 
@@ -46,9 +47,9 @@ Supported Compilers
 
 The library has been developed and tested with:
 
-* **gfortran** -- GCC 15.2.0, 14.3.0
+* **gfortran** -- 14.3.0, 15.2.0, 16.2.0
 * **ifx** -- Intel Fortran Compiler 2025.2.0, 2025.3.0
-* **flang** -- Flang 22.1.1
+* **flang** -- Flang 22.1.1, 23.1.7
 
 Installing Dependencies
 -----------------------
@@ -85,7 +86,7 @@ Installing a Fortran Compiler
 
 .. code-block:: bash
 
-   # For GCC/gfortran (ensure version >= 14.3.0)
+   # For GCC/gfortran (use a current release)
    sudo apt-get update
    sudo apt-get install gfortran
 
@@ -311,6 +312,10 @@ Troubleshooting
 
 Compiler Version Issues
 ~~~~~~~~~~~~~~~~~~~~~~~
+
+> **_NOTE:_**
+> This issue may be resolved now, as the `array_type` has no finaliser, so the compiler limitation that affected older gfortran versions might no longer apply (not verified).
+> The library is tested with the compilers listed above.
 
 If you encounter errors related to ``final`` or ``finalise_array``, this will likely be due to using an outdated Fortran compiler.
 
