@@ -46,22 +46,22 @@ program test_functions
   ! Compute second derivatives (Hessian)
   write(*,*) "Computing Hessian matrix..."
   call x%set_direction([1._real32, 1._real32])
-  call grad1%grad_reverse( reset_graph=.true. )
+  call grad1%grad_reverse()
   if(associated(x%grad)) then
      hessian1 => x%grad
      write(*,*) "  d^2f/dx1dx1 =", hessian1%val(1,1)
      write(*,*) "  d^2f/dx1dx2 =", hessian1%val(2,1)
   end if
 
-  call grad2%grad_reverse( reset_graph=.true. )
+  call grad2%grad_reverse()
   if(associated(x%grad)) then
      hessian2 => x%grad
      write(*,*) "  d^2f/dx2dx1 =", hessian2%val(1,1)
      write(*,*) "  d^2f/dx2dx2 =", hessian2%val(2,1)
   end if
 
-  call grad1%nullify_graph(ignore_ownership=.false.)
-  call grad2%nullify_graph(ignore_ownership=.true.)
+  call grad1%nullify_graph()
+  call grad2%nullify_graph()
   write(*,*) "=== Example 1 Complete ==="
 
 
@@ -95,10 +95,10 @@ program test_functions
   write(*,*) "  d^2f/dydx =", hessian2%val(1,1)
   write(*,*) "  d^2f/dydx =", hessian2%val(2,1)
 
-  call grad1%nullify_graph(ignore_ownership=.true.)
-  call grad2%nullify_graph(ignore_ownership=.false.)
-  call hessian1%nullify_graph(ignore_ownership=.false.)
-  call hessian2%nullify_graph(ignore_ownership=.false.)
+  call grad1%nullify_graph()
+  call grad2%nullify_graph()
+  call hessian1%nullify_graph()
+  call hessian2%nullify_graph()
   write(*,*) "=== Example 2 Complete ==="
 
 
@@ -117,8 +117,8 @@ program test_functions
   write(*,*) "Hessian matrix:"
   write(*,*) "  d^2f/dx1dx1 =", hessian1%val(:,1)
 
-  call grad1%nullify_graph(ignore_ownership=.true.)
-  call hessian1%nullify_graph(ignore_ownership=.false.)
+  call grad1%nullify_graph()
+  call hessian1%nullify_graph()
   write(*,*) "=== Example 3 Complete ==="
 
 
@@ -135,8 +135,8 @@ program test_functions
   write(*,*) "Hessian matrix:"
   write(*,*) "  d^2f/dx1dx1 =", hessian1%val(:,1)
 
-  call grad1%nullify_graph(ignore_ownership=.true.)
-  call hessian1%nullify_graph(ignore_ownership=.false.)
+  call grad1%nullify_graph()
+  call hessian1%nullify_graph()
   write(*,*) "=== Example 4 Complete ==="
 
 
@@ -165,7 +165,7 @@ program test_functions
      write(*,*) "  dLoss/dx2 =", x%grad%val(2,1)
   end if
 
-  call loss%nullify_graph(ignore_ownership=.true.)
+  call loss%nullify_graph()
   write(*,*) "=== Example 5 Complete ==="
 
 
@@ -179,8 +179,8 @@ program test_functions
   write(*,*) "  df/dx1 =", du_dx%val(:,1)
   write(*,*) "  d²f/dx1² =", d2u_dx2%val(:,1)
 
-  call du_dx%nullify_graph(ignore_ownership=.true.)
-  call d2u_dx2%nullify_graph(ignore_ownership=.false.)
+  call du_dx%nullify_graph()
+  call d2u_dx2%nullify_graph()
   write(*,*) "=== Example 6 Complete ==="
 
 
@@ -188,7 +188,7 @@ program test_functions
   f => dot_product(x, y)
   f%is_temporary = .false.
   write(*,*) "Function value f =", f%val(1,1)
-  call f%grad_reverse( reset_graph=.true. )
+  call f%grad_reverse()
   if(associated(x%grad)) then
      write(*,*) "Gradient w.r.t x:"
      write(*,*) "  df/dx1 =", x%grad%val(1,1)
@@ -200,7 +200,7 @@ program test_functions
      write(*,*) "  df/dy2 =", y%grad%val(2,1)
   end if
 
-  call f%nullify_graph(ignore_ownership=.true.)
+  call f%nullify_graph()
   write(*,*) "=== Example 7 Complete ==="
 
 end program test_functions

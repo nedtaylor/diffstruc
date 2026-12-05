@@ -33,8 +33,9 @@ To build and use diffstruc, you need:
 
 3. **coreutils** - (dependency handled automatically by fpm) https://github.com/nedtaylor/coreutils
 
-.. important::
-   diffstruc is known to be **incompatible** with all versions of the gfortran compiler below ``14.3.0`` due to issues with the calling of the ``final`` procedure of ``array_type``.
+.. note::
+   Use a current compiler release; the tested versions are listed under
+   `Supported Compilers`_ below.
 
 fpm is the recommended build system for diffstruc due to its simplicity and ease of use with Fortran projects.
 
@@ -46,21 +47,9 @@ Supported Compilers
 
 The library has been developed and tested with:
 
-* **gfortran** -- GCC 15.2.0, 14.3.0
+* **gfortran** -- 14.3.0, 15.2.0, 16.2.0
 * **ifx** -- Intel Fortran Compiler 2025.2.0, 2025.3.0
-* **flang** -- Flang 22.1.1
-
-.. _compiler-note-temporaries:
-
-Compiler Note: Bracketed Expressions and Temporaries
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-   For some compilers, expressions that use brackets to group intermediate results
-   may cause compiler-generated temporaries to be created. This can lead to issues
-   that result in breakage due to incorrect pointer associations.
-
-   For further details and recommended practices to avoid these issues,
-   see the :ref:`compiler-note-temporaries-ops` note in the operations tutorial.
+* **flang** -- Flang 22.1.1, 23.1.7
 
 Installing Dependencies
 -----------------------
@@ -97,7 +86,7 @@ Installing a Fortran Compiler
 
 .. code-block:: bash
 
-   # For GCC/gfortran (ensure version >= 14.3.0)
+   # For GCC/gfortran (use a current release)
    sudo apt-get update
    sudo apt-get install gfortran
 
@@ -121,6 +110,19 @@ Installing coreutils
 
 coreutils will be installed automatically by fpm or CMake when you build diffstruc, so no manual installation is necessary.
 
+Installing the library
+~~~~~~~~~~~~~~~~~~~~~~
+
+Using diffstruc as an fpm dependency (shown below) needs no installation step.
+If you prefer a prefix install, the package manifest declares the library, so
+
+.. code-block:: bash
+
+   fpm install --profile release --prefix "$HOME/.local"
+
+installs ``libdiffstruc.a`` and the ``.mod`` files under ``lib/`` and
+``include/``.
+
 Building diffstruc with fpm
 ---------------------------
 
@@ -136,6 +138,18 @@ In the repository main directory, run:
    fpm build --profile release
 
 This will compile the library with optimization flags for production use.
+
+The optional approximate operation ``tanhf`` is available alongside the
+accurate ``tanh``; see the project README for the accuracy trade-off.
+
+OpenMP Build
+~~~~~~~~~~~~
+
+To enable the optional OpenMP kernels with fpm, pass the compiler flag:
+
+.. code-block:: bash
+
+   fpm build --profile release --flag "-fopenmp"
 
 Development Build
 ~~~~~~~~~~~~~~~~~
@@ -166,6 +180,12 @@ In the repository main directory, create a build directory and run CMake:
 
 This will compile the library using CMake's default settings.
 The library files will be installed to the default local location (usually ``~/.local/``).
+
+To enable the optional OpenMP kernels, configure with:
+
+.. code-block:: bash
+
+   cmake -S . -B build -DUSE_OPENMP=ON
 
 
 Testing the Installation
@@ -268,14 +288,12 @@ Here's a simple example to verify your installation:
      type(array_type) :: x, y
      type(array_type), pointer :: f, xgrad
 
-     ! Allocate arrays
-     call x%allocate([2,2,1], source=2.0)
-     call y%allocate([2,2,1], source=10.0)
+     ! Allocate arrays (2x2, one sample) and mark them as variables
+     call x%allocate([2,2,1], source=2.0, temporary=.false.)
+     call y%allocate([2,2,1], source=10.0, temporary=.false.)
 
      ! Enable gradient tracking
      call x%set_requires_grad(.true.)
-     x%is_temporary = .false.
-     y%is_temporary = .false.
 
      ! Compute function: f = x * y + sin(x)
      f => x * y + sin(x)
@@ -285,13 +303,9 @@ Here's a simple example to verify your installation:
      xgrad => f%grad_forward(x)
      write(*,*) 'Gradient of f w.r.t x:', xgrad%val(:,1)
 
-     ! Clean up
+     ! Clean up: the context owns the records, so only the graph is released
      call f%nullify_graph()
-     call f%deallocate()
      call xgrad%nullify_graph()
-     call xgrad%deallocate()
-
-     deallocate(f, xgrad)
    end program test_diffstruc
 
 Save this as ``test.f90`` and compile with:
@@ -306,6 +320,10 @@ Troubleshooting
 
 Compiler Version Issues
 ~~~~~~~~~~~~~~~~~~~~~~~
+
+> **_NOTE:_**
+> This issue may be resolved now, as the `array_type` has no finaliser, so the compiler limitation that affected older gfortran versions might no longer apply (not verified).
+> The library is tested with the compilers listed above.
 
 If you encounter errors related to ``final`` or ``finalise_array``, this will likely be due to using an outdated Fortran compiler.
 
