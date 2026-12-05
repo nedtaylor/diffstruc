@@ -5,8 +5,7 @@ program test_tanh
   !! bit. `tanhf` uses a vectorised approximation with a maximum absolute
   !! error of 8.5e-5 and is several times faster. Both are public operations
   !! with identical graph structure and gradients, so they can be swapped by
-  !! changing the call; building with `-DDIFFSTRUC_FAST_TANH` also makes
-  !! `tanh` itself use the fast kernel.
+  !! changing the call.
   use diffstruc
   implicit none
 
