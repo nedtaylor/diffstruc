@@ -145,7 +145,7 @@ contains
        y => squared(w * x + b)
        loss => sum(y)
        loss%is_temporary = .false.
-       call loss%grad_reverse(reset_graph=.true.)
+       call loss%grad_reverse()
        chk = chk + sum(w%grad%val) + sum(x%grad%val) + sum(b%grad%val)
        call loss%nullify_graph()
     end do
@@ -190,7 +190,7 @@ contains
     y => x * r
     loss => sum(y)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
     chk = sum(x%grad%val) + sum(r%grad%val)
     call loss%nullify_graph()
 

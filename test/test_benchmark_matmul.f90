@@ -95,7 +95,7 @@ program test_benchmark_matmul
      do r = 1, N_REV
         Y_ad => matmul(W_ad, X_ad)
         Y_ad%is_temporary = .false.
-        call Y_ad%grad_reverse(reset_graph=.true.)
+        call Y_ad%grad_reverse()
         call Y_ad%nullify_graph()
         Y_ad%is_temporary = .true.
      end do
@@ -137,7 +137,7 @@ program test_benchmark_matmul
      do r = 1, N_REV
         Y_ad => matmul(W_real, X_ad)
         Y_ad%is_temporary = .false.
-        call Y_ad%grad_reverse(reset_graph=.true.)
+        call Y_ad%grad_reverse()
         call Y_ad%nullify_graph()
         Y_ad%is_temporary = .true.
      end do

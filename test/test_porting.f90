@@ -182,7 +182,7 @@ contains
     y => my_square(x)
     loss => sum(y)
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     ! d/dx sum(x^2) = 2x
     if(any(abs(x%grad%val(:, 1) - 2.0_real32 * x%val(:, 1)) > 1.0e-6_real32)) then

@@ -205,7 +205,7 @@ contains
     ! Differentiation leaves the inputs intact and their storage context-owned.
     f => x * y + x
     before = x%val
-    call f%grad_reverse(reset_graph=.true.)
+    call f%grad_reverse()
     after = x%val
     if(any(abs(before - after) > 1.0e-6_real32)) then
        write(*, *) 'inputs changed during differentiation'

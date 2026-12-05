@@ -33,7 +33,7 @@ contains
     f => s * s + s
     f%is_temporary = .false.
 
-    call f%grad_reverse(reset_graph=.true.)
+    call f%grad_reverse()
     g = x%grad%val(1, 1)
     if(abs(g - 36.0_real32) > 1.0e-4_real32) then
        write(*,'(A,ES12.4)') 'shared scalar analytic gradient: ', g
@@ -89,7 +89,7 @@ contains
     f => d * d + d + c
     f%is_temporary = .false.
 
-    call f%grad_reverse(reset_graph=.true.)
+    call f%grad_reverse()
     g = x%grad%val(1, 1)
 
     fd = (eval_shared_chain(x0 + h) - eval_shared_chain(x0 - h)) / &

@@ -490,9 +490,8 @@ module diffstruc__types
        type(array_type), dimension(:), allocatable :: outputs
      end function grad_forward_multi
 
-     module subroutine grad_reverse(this, reset_graph)
+     module subroutine grad_reverse(this)
        class(array_type), intent(inout) :: this
-       logical, intent(in), optional :: reset_graph
      end subroutine grad_reverse
   end interface
 
