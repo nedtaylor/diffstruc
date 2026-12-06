@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_benchmark_reverse
   !! Benchmark reverse-mode gradient accumulation routines.
   !!
@@ -29,8 +30,8 @@ program test_benchmark_reverse
   real(real32) :: checksum_a, checksum_b, checksum_c
   real(real32) :: ref_checksum_a, ref_checksum_b, ref_checksum_c
 
-  type(array_type)          :: W, x, b, a1, a2
-  type(array_type)          :: W1, W2, b1, b2
+  type(array_type) IFX_TEST_SAVE          :: W, x, b, a1, a2
+  type(array_type) IFX_TEST_SAVE          :: W1, W2, b1, b2
   type(array_type), pointer :: y, loss
   type(array_type), pointer :: h, y2, loss2
 

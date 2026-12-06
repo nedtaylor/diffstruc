@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_context
   !! Exercises context ownership of array handles.
   !!
@@ -68,7 +69,7 @@ contains
 
   subroutine check_default_context()
     type(array_context_type) :: first, second, resolved
-    type(array_type) :: value
+    type(array_type) IFX_TEST_SAVE :: value
     integer :: chunks, live_count, free_count
 
     call new_context(first, n_threads=2)
@@ -88,7 +89,7 @@ contains
        stop 1
     end if
     block
-      type(array_type) :: next_value
+      type(array_type) IFX_TEST_SAVE :: next_value
       call next_value%allocate(array_shape=[2, 1])
       resolved = context_of(next_value)
       if(.not. associated(resolved%state, second%state)) then
@@ -194,7 +195,7 @@ contains
     !! Verifies the non-owning handle semantics on a real computation.
     real(real32) :: original_y(2)
     real(real32) :: before(2, 1), after(2, 1), gradient(2, 1)
-    type(array_type) :: copy
+    type(array_type) IFX_TEST_SAVE :: copy
 
     call x%allocate(array_shape=[2, 1])
     call y%allocate(array_shape=[2, 1])

@@ -1,10 +1,11 @@
+#include "ifx_compat.h"
 program test_memory_detailed
   !! Detailed memory leak test with explicit cleanup verification
   use coreutils, only: real32
   use diffstruc
   implicit none
 
-  type(array_type) :: x, y, f
+  type(array_type) IFX_TEST_SAVE :: x, y, f
   type(array_type), pointer :: temp, xgrad, xgradgrad
   integer :: i, n_iterations
   logical :: do_forward, do_second_order

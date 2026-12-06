@@ -307,6 +307,9 @@ contains
     ! Local variables
     integer :: depth, visit, ndir, d
     type(array_type), pointer :: node, variable_node, out_node
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), dimension(:), pointer :: multi_out
+#endif
 
     if(.not. variable%requires_grad) then
        call print_warning('Variable does not require grad in forward mode')
@@ -333,7 +336,17 @@ contains
     node => canonical(this)
     if(associated(node)) call checkpoint_context(context_of_node(node))
     depth = 0
+#ifdef __INTEL_LLVM_COMPILER
+    nullify(multi_out)
+    call forward_over_reverse_multi(this, variable, ndir, depth, multi_out)
+    allocate(outputs(size(multi_out)))
+    do d = 1, size(multi_out)
+       outputs(d) = multi_out(d)
+    end do
+    deallocate(multi_out)
+#else
     call forward_over_reverse_multi(this, variable, ndir, depth, outputs)
+#endif
     if(associated(node) .and. allocated(outputs)) then
        visit = next_visit(node)
        do d = 1, size(outputs)
@@ -365,16 +378,27 @@ contains
     !! Number of seed directions
     integer, intent(inout) :: depth
     !! Current recursion depth
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), dimension(:), pointer, intent(out) :: outputs
+#else
     type(array_type), dimension(:), allocatable, intent(out) :: outputs
+#endif
     !! One derivative per direction
 
     ! Local variables
     type(array_type), pointer :: node, left_deriv, right_deriv, out_node
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), dimension(:), pointer :: left_multi, right_multi
+#else
     type(array_type), dimension(:), allocatable :: left_multi, right_multi
+#endif
     logical :: was_forward, left_is_variable, right_is_variable
     logical :: has_left, has_right, has_left_partial, has_right_partial
     integer :: d, s, i, n_elem, n_samples
 
+#ifdef __INTEL_LLVM_COMPILER
+    nullify(left_multi, right_multi)
+#endif
     allocate(outputs(ndir))
     depth = depth + 1
     node => live(this)
@@ -403,13 +427,29 @@ contains
           n_elem = size(out_node%val, 1)
           n_samples = size(out_node%val, 2)
           if(allocated(node%directions)) then
+#ifdef __INTEL_LLVM_COMPILER
+             do s = 1, n_samples
+                do i = 1, n_elem
+                   out_node%val(i, s) = node%directions(i, d)
+                end do
+             end do
+#else
              do concurrent(s = 1:n_samples, i = 1:n_elem)
                 out_node%val(i, s) = node%directions(i, d)
              end do
+#endif
           else
+#ifdef __INTEL_LLVM_COMPILER
+             do s = 1, n_samples
+                do i = 1, n_elem
+                   out_node%val(i, s) = node%direction(i)
+                end do
+             end do
+#else
              do concurrent(s = 1:n_samples, i = 1:n_elem)
                 out_node%val(i, s) = node%direction(i)
              end do
+#endif
           end if
           call outputs(d)%assign_shallow(out_node)
        end do
@@ -470,6 +510,10 @@ contains
     end if
 
     node%is_forward = was_forward
+#ifdef __INTEL_LLVM_COMPILER
+    if(associated(left_multi)) deallocate(left_multi)
+    if(associated(right_multi)) deallocate(right_multi)
+#endif
     do d = 1, ndir
        out_node => canonical(outputs(d))
        if(associated(out_node)) then
@@ -568,9 +612,17 @@ contains
        n_elem = size(output%val, 1)
        n_samples = size(output%val, 2)
        if(allocated(node%direction)) then
+#ifdef __INTEL_LLVM_COMPILER
+          do s = 1, n_samples
+             do i = 1, n_elem
+                output%val(i, s) = node%direction(i)
+             end do
+          end do
+#else
           do concurrent(s = 1:n_samples, i = 1:n_elem)
              output%val(i, s) = node%direction(i)
           end do
+#endif
        else
           output%val = 1.0_real32
        end if
@@ -656,8 +708,15 @@ contains
     !! The derivative node
 
     ! Local variables
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: tmp
+#else
     type(array_type) :: tmp
+#endif
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(tmp)
+#endif
     if(side == 1) then
        tmp = node%get_partial_left(upstream)
     else
@@ -667,6 +726,9 @@ contains
     if(.not. associated(deriv)) then
        deriv => clone_handle(tmp)
     end if
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(tmp)
+#endif
   end function partial_node
 !###############################################################################
 
@@ -964,6 +1026,7 @@ contains
     real(real32), dimension(:,:), pointer :: dd, dwp, oap, basis
     integer :: op
     logical :: mult_left
+    integer :: temp_array(2)
 
     handled = .false.
     if(n_samples <= 1) return
@@ -1030,9 +1093,11 @@ contains
 
     ctx = context_of_node(node)
     state => context_state_of(ctx)
-    dd => acquire_scratch(ctx, [n_elem, n_samples])
-    dwp => acquire_scratch(ctx, [n_elem, 1])
-    oap => acquire_scratch(ctx, [n_elem, 1])
+    temp_array = [n_elem, n_samples]
+    dd => acquire_scratch(ctx, temp_array)
+    temp_array = [n_elem, 1]
+    dwp => acquire_scratch(ctx, temp_array)
+    oap => acquire_scratch(ctx, temp_array)
     dwp = 0.0_real32
     oap = 0.0_real32
 
@@ -1318,7 +1383,11 @@ contains
     !! That value, when `uniform` is present and true
 
     ! Local variables
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: tmp
+#else
     type(array_type) :: tmp
+#endif
     type(array_type), pointer :: upnode, nleft
     type(array_context_type) :: ctx
     type(context_state), pointer :: state
@@ -1329,6 +1398,7 @@ contains
     integer :: i, n_elem, ncols, n_samples, s, nth
     logical :: has_direction, value_ok, sum_ok, needs_recurse, done
     logical :: shared, accum
+    integer :: temp_array(2)
 
     if(.not. associated(child)) return
     if(.not. child%requires_grad) return
@@ -1400,7 +1470,8 @@ contains
                    ! The child's value partial expects an upstream conformable
                    ! with its value. Expand the scalar gradient before
                    ! recursing into an operation the fast path cannot consume.
-                   upstream_full => acquire_scratch(ctx, [n_elem, n_samples])
+                   temp_array = [n_elem, n_samples]
+                   upstream_full => acquire_scratch(ctx, temp_array)
                    upstream_full = uvalue
                    call reverse_accumulate(child, upstream_full, depth + 1)
                    call release_scratch(ctx, upstream_full)
@@ -1420,7 +1491,8 @@ contains
                 if(done) return
              end if
 #endif
-             pval => acquire_scratch(ctx, [n_elem, n_samples])
+             temp_array = [n_elem, n_samples]
+             pval => acquire_scratch(ctx, temp_array)
              select case(node%operation_id)
              case(op_tanh)
                 do s = 1, n_samples
@@ -1469,7 +1541,8 @@ contains
                    call reverse_accumulate(child, pval, depth + 1)
                 end if
              else
-                reduced => acquire_scratch(ctx, [n_elem, 1])
+                temp_array = [n_elem, 1]
+                reduced => acquire_scratch(ctx, temp_array)
                 nth = kernel_team(child, n_elem, n_samples)
                 call reduce_samples(reduced(:, 1), pval, n_elem, n_samples, nth)
                 if(accum) then
@@ -1564,7 +1637,8 @@ contains
           end if
        end if
 #endif
-       reduced => acquire_scratch(ctx, [n_elem, 1])
+       temp_array = [n_elem, 1]
+       reduced => acquire_scratch(ctx, temp_array)
        if(side == 1) then
           call node%get_partial_left_val_sum(upstream, reduced(:, 1))
        else
@@ -1618,7 +1692,8 @@ contains
           end if
        end if
 #endif
-       pval => acquire_scratch(ctx, [n_elem, n_samples])
+       temp_array = [n_elem, n_samples]
+       pval => acquire_scratch(ctx, temp_array)
        if(side == 1) then
           call node%get_partial_left_val(upstream, pval)
        else
@@ -1644,7 +1719,8 @@ contains
              call reverse_accumulate(child, pval, depth + 1)
           end if
        else
-          reduced => acquire_scratch(ctx, [n_elem, 1])
+          temp_array = [n_elem, 1]
+          reduced => acquire_scratch(ctx, temp_array)
           nth = kernel_team(child, n_elem, n_samples)
           call reduce_samples(reduced(:, 1), pval, n_elem, n_samples, nth)
           if(accum) then
@@ -1672,6 +1748,9 @@ contains
     upnode => allocate_value_storage(ctx, 1, &
          [size(upstream, 1), size(upstream, 2)])
     upnode%val = upstream
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(tmp)
+#endif
     if(side == 1) then
        tmp = node%get_partial_left(upnode)
     else
@@ -1679,6 +1758,9 @@ contains
     end if
     pval => null()
     if(associated(tmp%val)) pval => tmp%val
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(tmp)
+#endif
     if(.not. associated(pval)) then
        if(shared) call finish_shared_child(ctx, state, child, depth)
        return
@@ -1719,7 +1801,8 @@ contains
        end if
     else
        if(accum .or. (needs_recurse .and. .not. shared)) then
-          reduced => acquire_scratch(ctx, [n_elem, 1])
+          temp_array = [n_elem, 1]
+          reduced => acquire_scratch(ctx, temp_array)
           nth = kernel_team(child, n_elem, n_samples)
           call reduce_samples(reduced(:, 1), partial, n_elem, n_samples, nth)
           if(accum) then
@@ -1733,7 +1816,8 @@ contains
              )
           end if
           if(needs_recurse .and. .not. shared) then
-             upstream_full => acquire_scratch(ctx, [n_elem, n_samples])
+             temp_array = [n_elem, n_samples]
+             upstream_full => acquire_scratch(ctx, temp_array)
              do s = 1, n_samples
                 upstream_full(:, s) = reduced(:, 1)
              end do
@@ -1865,7 +1949,11 @@ contains
     !! Receives the partial derivative
 
     ! Local variables
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: tmp
+#else
     type(array_type) :: tmp
+#endif
     type(array_type), pointer :: handle
     type(array_context_type) :: ctx
     type(context_state), pointer :: state
@@ -1894,12 +1982,18 @@ contains
     handle => allocate_value_storage(ctx, 1, &
          [size(upstream, 1), size(upstream, 2)])
     handle%val = upstream
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(tmp)
+#endif
     if(side == 1) then
        tmp = node%get_partial_left(handle)
     else
        tmp = node%get_partial_right(handle)
     end if
     partial = tmp%val
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(tmp)
+#endif
   end subroutine partial_values
 !###############################################################################
 
@@ -2744,11 +2838,13 @@ contains
       integer :: n, ns, nth
       type(array_context_type) :: ctx
       real(real32), dimension(:, :), pointer :: colsum
+      integer :: temp_array(2)
       n = size(na%store, 1)
       ns = size(na%store, 2)
       nth = kernel_team(a, n, ns)
       ctx = context_of(a)
-      colsum => acquire_scratch(ctx, [ns, 1])
+      temp_array = [ns, 1]
+      colsum => acquire_scratch(ctx, temp_array)
       call sum_columns(colsum(:, 1), na%store, n, ns, nth)
       c%store(1, 1) = sum(colsum(:, 1))
       call release_scratch(ctx, colsum)
@@ -2789,6 +2885,18 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
+#ifdef __INTEL_LLVM_COMPILER
+    integer :: i, s, n, ns
+
+    n = min(size(output, 1), this%left_operand%size)
+    ns = min(size(output, 2), size(this%left_operand%val, 2))
+    do s = 1, ns
+       !$omp simd
+       do i = 1, n
+          output(i,s) = upstream_grad(1, 1)
+       end do
+    end do
+#else
     integer :: i, s
 
     do s = 1, size(output, 2)
@@ -2797,6 +2905,7 @@ contains
           output(i,s) = upstream_grad(1, 1)
        end do
     end do
+#endif
   end subroutine get_partial_sum_all_val
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_sum_all_val_sum(this, upstream_grad, output)
@@ -2804,7 +2913,16 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
+#ifdef __INTEL_LLVM_COMPILER
+    integer :: i, n
+
+    n = min(size(output), this%left_operand%size)
+    do i = 1, n
+       output(i) = upstream_grad(1, 1) * real(size(upstream_grad, 2), real32)
+    end do
+#else
     output(:) = upstream_grad(1, 1) * real(size(upstream_grad, 2), real32)
+#endif
   end subroutine get_partial_sum_all_val_sum
 !###############################################################################
 
@@ -3008,11 +3126,13 @@ contains
       integer :: n, ns, nth
       type(array_context_type) :: ctx
       real(real32), dimension(:, :), pointer :: colsum
+      integer :: temp_array(2)
       n = size(a%val, 1)
       ns = size(a%val, 2)
       nth = kernel_team(a, n, ns)
       ctx = context_of(a)
-      colsum => acquire_scratch(ctx, [ns, 1])
+      temp_array = [ns, 1]
+      colsum => acquire_scratch(ctx, temp_array)
       call sum_columns(colsum(:, 1), a%val, n, ns, nth)
       c%val(1, 1) = sum(colsum(:, 1)) * inv_count
       call release_scratch(ctx, colsum)
@@ -3075,14 +3195,26 @@ contains
 
     if(dim == 1) then
        c => source%create_result(array_shape=[ncopies, size(source%val, 2)])
+#ifdef __INTEL_LLVM_COMPILER
+       do s = 1, ncopies
+          c%val(s, :) = source%val(index, :)
+       end do
+#else
        do concurrent(s = 1:ncopies)
           c%val(s, :) = source%val(index, :)
        end do
+#endif
     else if(dim == 2) then
        c => source%create_result(array_shape=[size(source%val, 1), ncopies])
+#ifdef __INTEL_LLVM_COMPILER
+       do s = 1, ncopies
+          c%val(:, s) = source%val(:, index)
+       end do
+#else
        do concurrent(s = 1:ncopies)
           c%val(:, s) = source%val(:, index)
        end do
+#endif
     else
        call stop_program('spread: only 1 or 2 dimensions are supported')
        nullify(c)

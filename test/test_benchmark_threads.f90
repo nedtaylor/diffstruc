@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_benchmark_threads
   !! Thread-scaling benchmark for the OpenMP kernels.
   !!
@@ -174,7 +175,7 @@ contains
 
   subroutine bench_a(d, batch)
     integer, intent(in) :: d, batch
-    type(array_type) :: w, x, b
+    type(array_type) IFX_TEST_SAVE :: w, x, b
     type(array_type), pointer :: y, loss
     real(8) :: t0, t1, t2, t3, t4, whole, fwd, red, rev
     real(8) :: best_whole, best_fwd, best_sum, best_rev
@@ -235,7 +236,7 @@ contains
 
   subroutine bench_b(d, batch)
     integer, intent(in) :: d, batch
-    type(array_type) :: w1, w2, x, b1, b2
+    type(array_type) IFX_TEST_SAVE :: w1, w2, x, b1, b2
     type(array_type), pointer :: y, loss, h
     real(8) :: t0, t1, t2, t3, t4, whole, fwd, red, rev
     real(8) :: best_whole, best_fwd, best_sum, best_rev

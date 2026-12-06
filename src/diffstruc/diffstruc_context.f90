@@ -126,12 +126,16 @@ contains
     type(array_type), pointer :: node
     !! The new node
 
+    integer :: shape2(2)
+
     node => allocate_node(ctx)
+    shape2(1) = array_shape(1)
     if(size(array_shape) == 1) then
-       call take_value(ctx, node%store, [array_shape(1), 1])
+       shape2(2) = 1
     else
-       call take_value(ctx, node%store, [array_shape(1), array_shape(2)])
+       shape2(2) = array_shape(2)
     end if
+    call take_value(ctx, node%store, shape2)
     node%val => node%store
     node%allocated = .true.
     node%rank = rank
@@ -347,6 +351,8 @@ contains
     end do
     state%value_cache_n = 0
     state%value_cache_bytes = 0_int64
+    if(allocated(state%forward_cache)) deallocate(state%forward_cache)
+    state%forward_cache_gen = 0
     state%pool_top = 0
     state%pool_cap = 0
     state%last_id = 0_int64

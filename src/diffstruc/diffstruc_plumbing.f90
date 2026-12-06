@@ -181,6 +181,7 @@ contains
     ! Local variables
     type(array_context_type) :: ctx, keep_ctx
     integer :: keep_id, keep_gen, keep_slot
+    integer :: src_shape(2)
     logical :: steal_
 
     steal_ = .false.
@@ -214,7 +215,8 @@ contains
        if(steal_) then
           call move_alloc(src%store, dst%store)
        else
-          call take_value(ctx, dst%store, shape(src%store))
+          src_shape = shape(src%store)
+          call take_value(ctx, dst%store, src_shape)
           dst%store = src%store
        end if
        dst%val => dst%store
