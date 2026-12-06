@@ -962,7 +962,7 @@ contains
     type(array_context_type) :: ctx
     type(context_state), pointer :: state
     real(real32), dimension(:,:), pointer :: dd, dwp, oap, basis
-    integer :: op, i
+    integer :: op
     logical :: mult_left
 
     handled = .false.
