@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_reverse_uniform
   !! Regression checks for mixed sample dependence in reverse mode and for the
   !! uniform `sum(...)` fast path.
@@ -50,7 +51,7 @@ contains
   subroutine check_mixed_multiply(fail)
     !! y = w * x with w constant over samples; check values and gradients.
     integer, intent(inout) :: fail
-    type(array_type) :: w, x
+    type(array_type) IFX_TEST_SAVE :: w, x
     type(array_type), pointer :: y, loss
     real(real32) :: expected
     integer :: i, s
@@ -104,7 +105,7 @@ contains
     !! [1,1] operands are scalars even though allocate_array leaves is_scalar
     !! false; they must broadcast in either operand order.
     integer, intent(inout) :: fail
-    type(array_type) :: s, w, x
+    type(array_type) IFX_TEST_SAVE :: s, w, x
     type(array_type), pointer :: y, z, q
     real(real32) :: expected, wsum
     integer :: i, j
@@ -154,7 +155,7 @@ contains
     !! A direction seed skips the fused reverse path; the non-sum multiply
     !! partial must still use the sample-dependent operand per sample.
     integer, intent(inout) :: fail
-    type(array_type) :: w, x
+    type(array_type) IFX_TEST_SAVE :: w, x
     type(array_type), pointer :: loss
     real(real32), dimension(4) :: direction
     real(real32) :: expected
@@ -201,7 +202,7 @@ contains
     !! operand, so the right partial must use the sample-dependent left
     !! operand's full element-wise branch.
     integer, intent(inout) :: fail
-    type(array_type) :: w, x
+    type(array_type) IFX_TEST_SAVE :: w, x
     type(array_type), pointer :: loss
     real(real32), dimension(4) :: direction
     real(real32) :: expected
@@ -262,7 +263,7 @@ contains
     !! loss = sum((w*x)**2), either bracketed or via an explicit temporary.
     integer, intent(inout) :: fail
     logical, intent(in) :: bracketed
-    type(array_type) :: w, x
+    type(array_type) IFX_TEST_SAVE :: w, x
     type(array_type), pointer :: t, y, loss
     real(real32) :: prod, expected
     integer :: i, s
@@ -313,7 +314,7 @@ contains
   subroutine check_row_broadcast(fail)
     !! y = x*r where r is a [1,1] element over samples (row broadcast).
     integer, intent(inout) :: fail
-    type(array_type) :: x, r
+    type(array_type) IFX_TEST_SAVE :: x, r
     type(array_type), pointer :: y, loss
     real(real32) :: expected
     integer :: i, s
@@ -376,7 +377,7 @@ contains
   subroutine check_scalar_gradient(fail)
     !! loss = sum(s*x) with a user-allocated [1,1] scalar s.
     integer, intent(inout) :: fail
-    type(array_type) :: s, x
+    type(array_type) IFX_TEST_SAVE :: s, x
     type(array_type), pointer :: loss
     real(real32) :: expected
     integer :: i, j
@@ -430,7 +431,7 @@ contains
     !! loss = sum(sum(w)*x): the reduced sum is a scalar even though it is not
     !! flagged as one.
     integer, intent(inout) :: fail
-    type(array_type) :: w, x
+    type(array_type) IFX_TEST_SAVE :: w, x
     type(array_type), pointer :: loss
     real(real32) :: expected, wsum
     integer :: i, j
@@ -488,7 +489,7 @@ contains
   subroutine check_shared_sum(fail)
     !! loss = sum(t)+sum(t) with a shared sample-dependent intermediate t.
     integer, intent(inout) :: fail
-    type(array_type) :: w, x
+    type(array_type) IFX_TEST_SAVE :: w, x
     type(array_type), pointer :: t, loss
     real(real32) :: expected
     integer :: i, s
@@ -546,7 +547,7 @@ contains
   subroutine check_sum_variable(fail)
     !! loss = sum(x) must keep the full per-sample gradient of x.
     integer, intent(inout) :: fail
-    type(array_type) :: x
+    type(array_type) IFX_TEST_SAVE :: x
     type(array_type), pointer :: loss
     integer :: i, s
 

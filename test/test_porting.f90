@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_porting
   !! Checks the allocation, assignment and custom-operation behaviour that
   !! user code relies on after the context-ownership migration.
@@ -19,7 +20,7 @@ program test_porting
 contains
 
   subroutine check_allocation()
-    type(array_type) :: w
+    type(array_type) IFX_TEST_SAVE :: w
     call w%allocate(array_shape=[2, 2, 1], sample_dependent=.false., &
          temporary=.false.)
     if(any(w%shape /= [2, 2])) then
@@ -46,7 +47,7 @@ contains
   end subroutine check_allocation
 
   subroutine check_set_shape()
-    type(array_type) :: w
+    type(array_type) IFX_TEST_SAVE :: w
     call w%allocate(array_shape=[4, 1])
     call w%set_shape([2, 2])
     if(any(w%shape /= [2, 2]) .or. w%rank /= 2) then
@@ -57,7 +58,7 @@ contains
   end subroutine check_set_shape
 
   subroutine check_source()
-    type(array_type) :: a, b
+    type(array_type) IFX_TEST_SAVE :: a, b
     real(real32) :: matrix(2, 2)
     real(real32) :: column(4)
     integer :: i
@@ -85,7 +86,7 @@ contains
   end subroutine check_source
 
   subroutine check_extract()
-    type(array_type) :: m, v
+    type(array_type) IFX_TEST_SAVE :: m, v
     real(real32), allocatable :: a1(:), a2(:,:), a3(:,:,:)
     integer :: i
 
@@ -125,7 +126,7 @@ contains
   end subroutine check_extract
 
   subroutine check_assignment()
-    type(array_type) :: x, shared, copied
+    type(array_type) IFX_TEST_SAVE :: x, shared, copied
 
     call x%allocate(array_shape=[3, 1])
     x%val(:, 1) = [1.0_real32, 2.0_real32, 3.0_real32]
@@ -152,7 +153,7 @@ contains
   end subroutine check_assignment
 
   subroutine check_lifecycle()
-    type(array_type) :: x
+    type(array_type) IFX_TEST_SAVE :: x
     type(array_type), pointer :: f
 
     call x%allocate(array_shape=[2, 1], temporary=.false.)
@@ -171,7 +172,7 @@ contains
   end subroutine check_lifecycle
 
   subroutine check_custom_operation()
-    type(array_type) :: x
+    type(array_type) IFX_TEST_SAVE :: x
     type(array_type), pointer :: y, loss
 
     call x%allocate(array_shape=[3, 1], sample_dependent=.true., &

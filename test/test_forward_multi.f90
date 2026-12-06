@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_forward_multi
   !! Regression checks for multi-direction forward-mode differentiation.
   use diffstruc
@@ -16,9 +17,13 @@ contains
 
   subroutine check_multi(fail)
     integer, intent(inout) :: fail
-    type(array_type), target :: x
+    type(array_type) IFX_TEST_SAVE, target :: x
     type(array_type), pointer :: f, d1, d2, dd
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), dimension(:), pointer :: derivs
+#else
     type(array_type), dimension(:), allocatable :: derivs
+#endif
     real(real32) :: h, x1, x2, fd, toll
 
     x1 = 0.7_real32
@@ -39,7 +44,11 @@ contains
          0.0_real32, 1.0_real32], [2, 2]))
 
     call build_f(x, f)
+#ifdef __INTEL_LLVM_COMPILER
+    call copy_derivs(derivs, f%grad_forward_multi(x))
+#else
     derivs = f%grad_forward_multi(x)
+#endif
 
     call x%set_direction([1.0_real32, 0.0_real32])
     d1 => f%grad_forward(x)
@@ -67,6 +76,9 @@ contains
        fail = fail + 1
     end if
 
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(derivs)
+#endif
     call reset_default_context()
   end subroutine check_multi
 
@@ -76,9 +88,13 @@ contains
   subroutine check_single_fallback(fail)
     !! grad_forward_multi falls back to a single stored direction.
     integer, intent(inout) :: fail
-    type(array_type), target :: x
+    type(array_type) IFX_TEST_SAVE, target :: x
     type(array_type), pointer :: f, d
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), dimension(:), pointer :: derivs
+#else
     type(array_type), dimension(:), allocatable :: derivs
+#endif
 
     call x%allocate(array_shape=[2, 1])
     x%is_temporary = .false.
@@ -87,7 +103,11 @@ contains
     call x%set_direction([1.0_real32, 0.0_real32])
     call build_f(x, f)
 
+#ifdef __INTEL_LLVM_COMPILER
+    call copy_derivs(derivs, f%grad_forward_multi(x))
+#else
     derivs = f%grad_forward_multi(x)
+#endif
     d => f%grad_forward(x)
     if(size(derivs) /= 1) then
        write(*,'(A,I0)') 'single fallback produced ', size(derivs)
@@ -97,6 +117,9 @@ contains
             derivs(1)%val(1, 1), ' vs ', d%val(1, 1)
        fail = fail + 1
     end if
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(derivs)
+#endif
     call reset_default_context()
   end subroutine check_single_fallback
 
@@ -129,17 +152,29 @@ contains
 
   real(real32) function eval_sample_f(wvals) result(value)
     real(real32), intent(in) :: wvals(4)
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: w, x
+#else
     type(array_type), target :: w, x
+#endif
     type(array_type), pointer :: f
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(w)
+    allocate(x)
+#endif
     call build_sample_graph(w, x, f, wvals)
     value = f%val(1, 1)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(w)
+    deallocate(x)
+#endif
   end function eval_sample_f
 
 
   real(real32) function forward_grad_w(direction) result(value)
     real(real32), intent(in) :: direction(4)
-    type(array_type), target :: w, x
+    type(array_type) IFX_TEST_SAVE, target :: w, x
     type(array_type), pointer :: f, d
 
     call build_sample_graph(w, x, f)
@@ -147,6 +182,20 @@ contains
     d => f%grad_forward(w)
     value = d%val(1, 1)
   end function forward_grad_w
+
+
+#ifdef __INTEL_LLVM_COMPILER
+  subroutine copy_derivs(dst, src)
+    type(array_type), dimension(:), pointer, intent(out) :: dst
+    type(array_type), dimension(:), intent(in) :: src
+    integer :: i
+
+    allocate(dst(size(src)))
+    do i = 1, size(src)
+       dst(i) = src(i)
+    end do
+  end subroutine copy_derivs
+#endif
 
 
   subroutine build_sample_graph(w, x, f, wvals)
@@ -194,9 +243,16 @@ contains
 
   real(real32) function first_deriv_x1(x1, x2) result(g)
     real(real32), intent(in) :: x1, x2
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: x
+#else
     type(array_type), target :: x
+#endif
     type(array_type), pointer :: f, d
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(x)
+#endif
     call x%allocate(array_shape=[2, 1])
     x%is_temporary = .false.
     x%val(:, 1) = [x1, x2]
@@ -205,6 +261,9 @@ contains
     call x%set_direction([1.0_real32, 0.0_real32])
     d => f%grad_forward(x)
     g = d%val(1, 1)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(x)
+#endif
     call reset_default_context()
   end function first_deriv_x1
 

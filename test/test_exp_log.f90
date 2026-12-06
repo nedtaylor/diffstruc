@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_exp_log
   !! Checks that exp/log set their opcodes and that their values and reverse
   !! gradients match the reference functions.
@@ -19,7 +20,7 @@ contains
 
   subroutine check_exp(fail)
     integer, intent(inout) :: fail
-    type(array_type) :: x
+    type(array_type) IFX_TEST_SAVE :: x
     type(array_type), pointer :: y, loss
     real(real32) :: expected
     integer :: i
@@ -62,7 +63,7 @@ contains
 
   subroutine check_log(fail)
     integer, intent(inout) :: fail
-    type(array_type) :: x
+    type(array_type) IFX_TEST_SAVE :: x
     type(array_type), pointer :: y, loss
     real(real32) :: expected
     integer :: i

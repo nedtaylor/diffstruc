@@ -21,10 +21,12 @@ contains
     type(array_context_type) :: ctx
     real(real32), dimension(:,:), pointer :: colsum
     integer :: nth
+    integer :: temp_array(2)
 
     nth = kernel_team(this, n, ns)
     ctx = context_of(this)
-    colsum => acquire_scratch(ctx, [ns, 1])
+    temp_array = [ns, 1]
+    colsum => acquire_scratch(ctx, temp_array)
     call sum_columns(colsum(:, 1), values, n, ns, nth)
     result = sum(colsum(:, 1))
     call release_scratch(ctx, colsum)

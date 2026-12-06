@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_shared_reverse
   !! Regression checks for reverse propagation through shared graph nodes.
   use diffstruc
@@ -17,7 +18,7 @@ contains
   subroutine check_shared_scalar(fail)
     !! f = s*s + s with s = x*x, so df/dx = 4*x**3 + 2*x.
     integer, intent(inout) :: fail
-    type(array_type) :: x
+    type(array_type) IFX_TEST_SAVE :: x
     type(array_type), pointer :: s, f
     real(real32) :: g, fd, h, x0
 
@@ -54,15 +55,25 @@ contains
 
   real(real32) function eval_shared_scalar(x0) result(y)
     real(real32), intent(in) :: x0
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: x
+#else
     type(array_type) :: x
+#endif
     type(array_type), pointer :: s, f
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(x)
+#endif
     call x%allocate(array_shape=[1, 1])
     x%is_temporary = .false.
     x%val(1, 1) = x0
     s => x * x
     f => s * s + s
     y = f%val(1, 1)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(x)
+#endif
     call reset_default_context()
   end function eval_shared_scalar
 
@@ -70,7 +81,7 @@ contains
   subroutine check_shared_chain(fail)
     !! A larger DAG where every intermediate has several consumers.
     integer, intent(inout) :: fail
-    type(array_type) :: x
+    type(array_type) IFX_TEST_SAVE :: x
     type(array_type), pointer :: a, b, c, d, f
     real(real32) :: g, fd, h, x0
 
@@ -106,9 +117,16 @@ contains
 
   real(real32) function eval_shared_chain(x0) result(y)
     real(real32), intent(in) :: x0
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: x
+#else
     type(array_type) :: x
+#endif
     type(array_type), pointer :: a, b, c, d, f
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(x)
+#endif
     call x%allocate(array_shape=[1, 1])
     x%is_temporary = .false.
     x%val(1, 1) = x0
@@ -118,6 +136,9 @@ contains
     d => c * c + c + b
     f => d * d + d + c
     y = f%val(1, 1)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(x)
+#endif
     call reset_default_context()
   end function eval_shared_chain
 

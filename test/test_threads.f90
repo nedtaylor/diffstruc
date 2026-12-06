@@ -108,11 +108,20 @@ contains
     !! 0 = use this thread's default context, 1 = create and destroy one
     real(real32) :: chk
 
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: w, x, b
+#else
     type(array_type) :: w, x, b
+#endif
     type(array_type), pointer :: y, loss
     type(array_context_type) :: ctx
     integer :: i, s, pass
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(w)
+    allocate(x)
+    allocate(b)
+#endif
     if(explicit_context /= 0) then
        call new_context(ctx, n_threads=1)
        w%ctx = ctx
@@ -153,6 +162,11 @@ contains
     call w%deallocate()
     call x%deallocate()
     call b%deallocate()
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(w)
+    deallocate(x)
+    deallocate(b)
+#endif
     if(explicit_context /= 0) call destroy_context(ctx)
   end function chain_checksum
 
@@ -162,11 +176,19 @@ contains
     !! 0 = use this thread's default context, 1 = create and destroy one
     real(real32) :: chk
 
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: x, r
+#else
     type(array_type) :: x, r
+#endif
     type(array_type), pointer :: y, loss
     type(array_context_type) :: ctx
     integer :: i, s
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(x)
+    allocate(r)
+#endif
     if(explicit_context /= 0) then
        call new_context(ctx, n_threads=1)
        x%ctx = ctx
@@ -197,6 +219,10 @@ contains
     call loss%deallocate()
     call x%deallocate()
     call r%deallocate()
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(x)
+    deallocate(r)
+#endif
     if(explicit_context /= 0) call destroy_context(ctx)
   end function chain_row_checksum
 
