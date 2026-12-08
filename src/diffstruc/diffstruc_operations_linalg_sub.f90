@@ -190,7 +190,26 @@ contains
        call set_operation(c, 'matmul_scalar')
        c%right_operand => canonical(b)
     end if
+#ifdef __INTEL_LLVM_COMPILER
+    ! IFX places the temporary from `reshape` on the stack; at benchmark
+    ! sizes that overflows a default-sized stack. Build the flattened
+    ! column-major copy on the heap instead.
+    block
+       real(real32), dimension(:,:), allocatable :: flat
+       integer :: i2, j2, idx
+       allocate(flat(size(a), 1))
+       idx = 0
+       do j2 = 1, size(a, 2)
+          do i2 = 1, size(a, 1)
+             idx = idx + 1
+             flat(idx, 1) = a(i2, j2)
+          end do
+       end do
+       c%left_operand => constant_node(b, flat)
+    end block
+#else
     c%left_operand => constant_node(b, reshape(a, [size(a,1)*size(a,2), 1]))
+#endif
     c%left_operand%shape = shape(a)
   end function real2d_matmul
 !-------------------------------------------------------------------------------
@@ -281,17 +300,20 @@ contains
        m = this%right_operand%shape(1)
        n = this%right_operand%shape(2)
        if(this%right_operand%is_sample_dependent)then
-          ! Per-sample: weight matrix varies per sample.
-          ! output(:,s) = W_s * upstream_grad(:,s) where W_s = reshape(right%val(:,s), [m,n])
-          ! Equivalent to dL/dA_flat = dL/dC * B_s^T per sample.
-          ! Uses intrinsic matmul — BLAS overhead not worthwhile for per-sample vectors.
-          block
-            real(real32), dimension(m, n) :: temp
-            do s = 1, num_batches
-               temp = reshape(this%right_operand%val(:,s), [m, n])
-               output(:,s) = matmul(upstream_grad(:,s), transpose(temp))
-            end do
-          end block
+          ! Per-sample: weight matrix varies per sample; W_s(i,j) is
+          ! right_operand%val((j-1)*m + i, s), so
+          ! output(:,s) = upstream(:,s) * W_s^T.
+          do s = 1, num_batches
+             do j = 1, n
+                output(j, s) = 0.0_real32
+             end do
+             do j = 1, n
+                do i = 1, m
+                   output(j, s) = output(j, s) + upstream_grad(i, s) * &
+                        this%right_operand%val((j-1)*m + i, s)
+                end do
+             end do
+          end do
        else
           ! Non-sample-dependent: single batch operation across all samples.
           ! output(m, S) = W(m, n) * upstream_grad(n, S)
@@ -313,11 +335,19 @@ contains
                  0.0_real32, output, m)
           end block
 #else
-          block
-            real(real32), dimension(m, n) :: temp
-            temp = reshape(this%right_operand%val(:,1), [m, n])
-            output = matmul(temp, upstream_grad)
-          end block
+          ! W(i,j) is right_operand%val((j-1)*m + i, 1).
+          do s = 1, num_batches
+             do i = 1, m
+                output(i, s) = 0.0_real32
+             end do
+             do j = 1, n
+                do i = 1, m
+                   output(i, s) = output(i, s) + &
+                        this%right_operand%val((j-1)*m + i, 1) * &
+                        upstream_grad(j, s)
+                end do
+             end do
+          end do
 #endif
        end if
     else
@@ -362,18 +392,21 @@ contains
        m = this%left_operand%shape(1)
        n = this%left_operand%shape(2)
        if(this%left_operand%is_sample_dependent)then
-          ! Per-sample: weight matrix varies per sample.
-          ! output(:,s) = W_s^T * upstream_grad(:,s)
-          ! where W_s = reshape(left%val(:,s), [m, n])
-          ! Mathematically: dL/dB_flat = A_s^T * dL/dC per sample.
-          ! Uses intrinsic matmul — BLAS overhead not worthwhile for per-sample vectors.
-          block
-            real(real32), dimension(m, n) :: temp
-            do s = 1, num_batches
-               temp = reshape(this%left_operand%val(:,s), [m, n])
-               output(:,s) = matmul(transpose(temp), upstream_grad(:,s))
-            end do
-          end block
+          ! Per-sample: weight matrix varies per sample; W_s(i,j) is
+          ! left_operand%val((j-1)*m + i, s), so
+          ! output(:,s) = W_s^T * upstream(:,s).
+          do s = 1, num_batches
+             do j = 1, n
+                output(j, s) = 0.0_real32
+             end do
+             do j = 1, n
+                do i = 1, m
+                   output(j, s) = output(j, s) + &
+                        this%left_operand%val((j-1)*m + i, s) * &
+                        upstream_grad(i, s)
+                end do
+             end do
+          end do
        else
           ! Non-sample-dependent: single batch operation across all samples.
           ! output(n, S) = W^T(n, m) * upstream_grad(m, S)
@@ -395,11 +428,19 @@ contains
                  0.0_real32, output, n)
           end block
 #else
-          block
-            real(real32), dimension(n, m) :: temp_t
-            temp_t = transpose(reshape(this%left_operand%val(:,1), [m, n]))
-            output = matmul(temp_t, upstream_grad)
-          end block
+          ! W(i,j) is left_operand%val((j-1)*m + i, 1).
+          do s = 1, num_batches
+             do j = 1, n
+                output(j, s) = 0.0_real32
+             end do
+             do j = 1, n
+                do i = 1, m
+                   output(j, s) = output(j, s) + &
+                        this%left_operand%val((j-1)*m + i, 1) * &
+                        upstream_grad(i, s)
+                end do
+             end do
+          end do
 #endif
        end if
     else

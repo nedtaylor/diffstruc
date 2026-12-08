@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_forward_memo
   !! Regression checks for the memoised single-direction forward pass.
   use diffstruc
@@ -14,7 +15,7 @@ contains
 
   subroutine check_memo(fail)
     integer, intent(inout) :: fail
-    type(array_type), target :: x
+    type(array_type) IFX_TEST_SAVE, target :: x
     type(array_type), pointer :: f, d1, d2, dd
     real(real32) :: h, x1, x2, fd1, fd2, fd11, toll, rel_toll
 
@@ -82,23 +83,40 @@ contains
 
   real(real32) function eval_f(x1, x2) result(y)
     real(real32), intent(in) :: x1, x2
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: x
+#else
     type(array_type), target :: x
+#endif
     type(array_type), pointer :: f
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(x)
+#endif
     call x%allocate(array_shape=[2, 1])
     x%is_temporary = .false.
     x%val(:, 1) = [x1, x2]
     call build_f(x, f)
     y = f%val(1, 1)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(x)
+#endif
     call reset_default_context()
   end function eval_f
 
 
   real(real32) function deriv_e1(x1, x2) result(g)
     real(real32), intent(in) :: x1, x2
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: x
+#else
     type(array_type), target :: x
+#endif
     type(array_type), pointer :: f, d
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(x)
+#endif
     call x%allocate(array_shape=[2, 1])
     x%is_temporary = .false.
     x%val(:, 1) = [x1, x2]
@@ -107,6 +125,9 @@ contains
     call x%set_direction([1.0_real32, 0.0_real32])
     d => f%grad_forward(x)
     g = d%val(1, 1)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(x)
+#endif
     call reset_default_context()
   end function deriv_e1
 

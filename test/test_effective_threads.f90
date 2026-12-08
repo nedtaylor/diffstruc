@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_effective_threads
   !! Checks the application-facing thread resolution of `effective_threads`.
   !!
@@ -10,7 +11,7 @@ program test_effective_threads
 #endif
   implicit none
 
-  type(array_type) :: a, b, c
+  type(array_type) IFX_TEST_SAVE :: a, b, c
   type(array_context_type) :: ctx
   integer :: runtime_max
 

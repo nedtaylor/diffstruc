@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_functions
   !! Example demonstrating second-order derivative computation using your autodiff system
   use coreutils, only: real32
@@ -5,7 +6,7 @@ program test_functions
   implicit none
 
   ! Variables
-  type(array_type) :: x, y
+  type(array_type) IFX_TEST_SAVE :: x, y
   type(array_type), pointer :: f, hessian1, hessian2, grad1, grad2, &
        du_dx, d2u_dx2, residual, loss
   integer :: i, j

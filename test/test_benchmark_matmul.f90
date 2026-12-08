@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_benchmark_matmul
   !! Benchmark matmul forward pass and reverse-mode gradients.
   !!
@@ -32,7 +33,7 @@ program test_benchmark_matmul
   real     :: t0, t1, t_fwdA, t_revA, t_fwdB, t_revB
   real     :: checksum   ! prevents dead-code elimination
 
-  type(array_type)          :: W_ad, X_ad
+  type(array_type) IFX_TEST_SAVE          :: W_ad, X_ad
   type(array_type), pointer :: Y_ad
   real(real32), allocatable :: W_real(:,:), X_real(:,:)
 

@@ -24,7 +24,12 @@ obj/
 # scratch space
 .scratch/
 backup/
+scripts/
 .ipynb_checkpoints
+.tmp
+reproducers
+.docker
+.dockerignore
 
 # documentation build
 doc/html

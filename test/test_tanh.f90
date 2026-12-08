@@ -1,3 +1,4 @@
+#include "ifx_compat.h"
 program test_tanh
   !! Compares the accurate `tanh` with the fast `tanhf` operation.
   !!
@@ -11,7 +12,7 @@ program test_tanh
 
   integer, parameter :: n = 65536
   real(real32), dimension(n) :: xs, exact, fast
-  type(array_type) :: x
+  type(array_type) IFX_TEST_SAVE :: x
   type(array_type), pointer :: y, yf, g, gf
   real(real32) :: maxabs, maxrel, err, tg, tgf
   integer :: i
