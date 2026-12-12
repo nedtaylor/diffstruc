@@ -289,7 +289,7 @@ contains
     !!   dL/dA = upstream_grad (x) right_operand  (outer product case)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j, s, m, n, num_elements, num_batches, num_rhs
@@ -381,7 +381,7 @@ contains
     !!   dL/dB = left_operand (x) upstream_grad  (outer product case)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j, s, m, n, num_elements, num_batches, num_upstream
@@ -480,7 +480,7 @@ contains
     !! using a single SGEMM call instead of computing the full (n_elem, S) array.
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, j, s, m, n, num_elements, num_batches, num_rhs
@@ -579,7 +579,7 @@ contains
     !! using a single SGEMM call.
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, j, s, m, n, num_elements, num_batches, num_upstream
@@ -815,7 +815,7 @@ contains
   pure subroutine get_partial_dot_product_left_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s
@@ -831,7 +831,7 @@ contains
   pure subroutine get_partial_dot_product_right_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s

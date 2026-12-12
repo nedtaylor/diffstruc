@@ -123,7 +123,7 @@ contains
   subroutine get_partial_tanh_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, n, ns, nth
@@ -144,7 +144,7 @@ contains
     !! Fused partial+sum for tanh: output(:,1) = sum_s(upstream * (1 - val^2))
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, s, ib, iend, n, ns, nth
@@ -221,7 +221,7 @@ contains
   pure subroutine get_partial_tanh_reverse_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = (-2._real32) * upstream_grad * this%left_operand%val

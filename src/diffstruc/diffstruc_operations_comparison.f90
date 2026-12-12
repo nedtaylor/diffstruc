@@ -190,7 +190,7 @@ contains
     type(array_type), pointer :: c
 
     integer :: i, j !, itmp1
-    !  integer, dimension(:,:), allocatable :: adj_ja_tmp
+    !  integer, dimension(:,:), allocatable :: int_meta2d_tmp
 
     if(allocated(tsource%shape))then
        if(size(tsource%shape) .ne. 1)then
@@ -201,27 +201,27 @@ contains
     allocate(c)
     call c%allocate(array_shape=[size(tsource%val,1), size(tsource%val,2)])
     ! merge 1D array by using shape to swap dimensions
-    !  allocate(adj_ja_tmp(1, size(mask)))
+    !  allocate(int_meta2d_tmp(1, size(mask)))
     !  itmp1 = 0
     do i = 1, size(tsource%val, 1)
        do j = 1, size(tsource%val, 2)
           if(mask(i,j)) then
              c%val(i,j) = tsource%val(i,j)
-             !  if(.not.allocated(c%indices))then
-             !    c%indices = [i]
-             !  elseif(c%indices(size(c%indices)) .ne. i) then
-             !    c%indices = [c%indices, i]
+             !  if(.not.allocated(c%int_meta1d))then
+             !    c%int_meta1d = [i]
+             !  elseif(c%int_meta1d(size(c%int_meta1d)) .ne. i) then
+             !    c%int_meta1d = [c%int_meta1d, i]
              !  end if
              !  itmp1 = itmp1 + 1
-             !  adj_ja_tmp(1,itmp1) = j
+             !  int_meta2d_tmp(1,itmp1) = j
           else
              c%val(i,j) = fsource(i,j)
           end if
        end do
     end do
     c%mask = mask
-    !  allocate(c%adj_ja(1, itmp1))
-    !  c%adj_ja(1,:) = adj_ja_tmp(1,1:itmp1)
+    !  allocate(c%int_meta2d(1, itmp1))
+    !  c%int_meta2d(1,:) = int_meta2d_tmp(1,1:itmp1)
 
 
     c%get_partial_left => get_partial_merge_left
@@ -259,7 +259,7 @@ contains
   pure subroutine get_partial_merge_left_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j
@@ -279,7 +279,7 @@ contains
   pure subroutine get_partial_merge_right_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j

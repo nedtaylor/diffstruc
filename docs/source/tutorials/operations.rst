@@ -75,7 +75,7 @@ The interface for the ``get_partial_left_val`` and ``get_partial_right_val`` fun
   interface
      pure subroutine get_partial_val(this, upstream_grad, output)
        class(array_type), intent(in) :: this
-       real(real32), dimension(:,:), intent(in) :: upstream_grad
+       real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
        real(real32), dimension(:,:), intent(out) :: output
      end subroutine get_partial_val
   end interface
@@ -175,7 +175,7 @@ Focus on the parts marked with comments.
     pure subroutine get_partial_left_custom_op_val(this, upstream_grad, output)
       implicit none
       class(array_type), intent(in) :: this
-      real(real32), dimension(:,:), intent(in) :: upstream_grad
+      real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
       real(real32), dimension(:,:), intent(out) :: output
 
       !!-----------------------------------------------

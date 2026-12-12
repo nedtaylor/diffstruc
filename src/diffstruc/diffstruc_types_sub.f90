@@ -776,9 +776,9 @@ contains
        grad%is_sample_dependent = node%is_sample_dependent
        grad%requires_grad = .true.
        call set_operation(grad, 'none')
-       if(allocated(node%indices)) then
-          allocate(grad%indices(size(node%indices)))
-          grad%indices = node%indices
+       if(allocated(node%int_meta1d)) then
+          allocate(grad%int_meta1d(size(node%int_meta1d)))
+          grad%int_meta1d = node%int_meta1d
        end if
        grad%val = 1.0_real32
        node%grad => grad
@@ -810,7 +810,7 @@ contains
     !! Accumulates gradients by walking the graph backwards.
     type(array_type), intent(inout), target :: node
     !! Node whose operands receive gradient
-    real(real32), dimension(:,:), intent(in) :: upstream
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream
     !! Gradient of the node's value
     integer, intent(in) :: depth
     !! Current recursion depth
@@ -1023,7 +1023,8 @@ contains
     type(array_type), pointer :: mult, other, ml, mr, d, w
     type(array_context_type) :: ctx
     type(context_state), pointer :: state
-    real(real32), dimension(:,:), pointer :: dd, dwp, oap, basis
+    real(real32), dimension(:,:), pointer, contiguous :: dd, dwp, oap
+    real(real32), dimension(:,:), pointer :: basis
     integer :: op
     logical :: mult_left
     integer :: temp_array(2)
@@ -1373,7 +1374,7 @@ contains
     !! The operand (may be null)
     integer, intent(in) :: side
     !! 1 for the left operand, 2 for the right operand
-    real(real32), dimension(:,:), intent(in) :: upstream
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream
     !! Gradient of the parent's value
     integer, intent(in) :: depth
     !! Current recursion depth
@@ -1391,9 +1392,9 @@ contains
     type(array_type), pointer :: upnode, nleft
     type(array_context_type) :: ctx
     type(context_state), pointer :: state
-    real(real32), dimension(:, :), pointer :: pval
-    real(real32), dimension(:, :), pointer :: reduced
-    real(real32), dimension(:, :), pointer :: upstream_full
+    real(real32), dimension(:, :), pointer, contiguous :: pval
+    real(real32), dimension(:, :), pointer, contiguous :: reduced
+    real(real32), dimension(:, :), pointer, contiguous :: upstream_full
     real(real32), dimension(:, :), allocatable :: partial
     integer :: i, n_elem, ncols, n_samples, s, nth
     logical :: has_direction, value_ok, sum_ok, needs_recurse, done
@@ -1829,6 +1830,7 @@ contains
        if(shared) call finish_shared_child(ctx, state, child, depth)
     end if
   end subroutine accumulate_side
+!###############################################################################
 
 
 !###############################################################################
@@ -1941,7 +1943,7 @@ contains
     !! Evaluates a node's partial derivative numerically into a buffer.
     type(array_type), intent(inout), target :: node
     !! Operation node
-    real(real32), dimension(:,:), intent(in) :: upstream
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream
     !! Gradient of the node's value
     integer, intent(in) :: side
     !! Which operand
@@ -2624,7 +2626,7 @@ contains
 !-------------------------------------------------------------------------------
   subroutine get_partial_exp_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, n, ns, nth
@@ -2643,7 +2645,7 @@ contains
 !-------------------------------------------------------------------------------
   subroutine get_partial_exp_val_sum(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: s, n, ns, nth
@@ -2707,7 +2709,7 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_log_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s
@@ -2747,7 +2749,7 @@ contains
        nullify(c)
        return
     end if
-    c%indices = [dim, 1]
+    c%int_meta1d = [dim, 1]
 
     c%get_partial_left => get_partial_sum
     c%get_partial_left_val => get_partial_sum_val
@@ -2767,23 +2769,23 @@ contains
     type(array_type), pointer :: ptr
 
     if(this%is_forward) then
-       ptr => sum(upstream_grad, dim=this%indices(1))
+       ptr => sum(upstream_grad, dim=this%int_meta1d(1))
     else
-       ptr => spread(upstream_grad, dim=this%indices(1), index=this%indices(2), &
-            ncopies=size(this%left_operand%val, this%indices(1)))
+       ptr => spread(upstream_grad, dim=this%int_meta1d(1), index=this%int_meta1d(2), &
+            ncopies=size(this%left_operand%val, this%int_meta1d(1)))
     end if
     output = ptr
   end function get_partial_sum
 !-------------------------------------------------------------------------------
   subroutine get_partial_sum_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, dim, n_rows, n_cols, nth
     real(real32) :: value
 
-    dim = this%indices(1)
+    dim = this%int_meta1d(1)
     n_rows = size(output, 1)
     n_cols = size(output, 2)
     nth = kernel_team(this, n_rows, n_cols)
@@ -2809,12 +2811,12 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_sum_val_sum(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: dim, n_samples
 
-    dim = this%indices(1)
+    dim = this%int_meta1d(1)
     n_samples = size(upstream_grad, 2)
     if(dim == 1) then
        output(:) = upstream_grad(1, 1) * real(n_samples, real32)
@@ -2849,8 +2851,8 @@ contains
       c%store(1, 1) = sum(colsum(:, 1))
       call release_scratch(ctx, colsum)
     end block
-    allocate(c%indices(2))
-    c%indices = [1, 1]
+    allocate(c%int_meta1d(2))
+    c%int_meta1d = [1, 1]
 
     c%get_partial_left => get_partial_sum_all
     c%get_partial_left_val => get_partial_sum_all_val
@@ -2882,7 +2884,7 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_sum_all_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
 #ifdef __INTEL_LLVM_COMPILER
@@ -2910,7 +2912,7 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_sum_all_val_sum(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
 #ifdef __INTEL_LLVM_COMPILER
@@ -2958,8 +2960,8 @@ contains
        nullify(c)
        return
     end if
-    allocate(c%indices(2))
-    c%indices = [dim, new_dim_index]
+    allocate(c%int_meta1d(2))
+    c%int_meta1d = [dim, new_dim_index]
     c%is_sample_dependent = a%is_sample_dependent
 
     c%get_partial_left => get_partial_sum_and_pad
@@ -2979,32 +2981,32 @@ contains
     type(array_type), pointer :: ptr
 
     if(this%is_forward) then
-       ptr => sum(upstream_grad, dim=this%indices(1), &
-            new_dim_index=this%indices(2), &
-            new_dim_size=size(this%val, this%indices(1)))
+       ptr => sum(upstream_grad, dim=this%int_meta1d(1), &
+            new_dim_index=this%int_meta1d(2), &
+            new_dim_size=size(this%val, this%int_meta1d(1)))
     else
-       ptr => spread(upstream_grad, dim=this%indices(1), index=this%indices(2), &
-            ncopies=size(this%left_operand%val, this%indices(1)))
+       ptr => spread(upstream_grad, dim=this%int_meta1d(1), index=this%int_meta1d(2), &
+            ncopies=size(this%left_operand%val, this%int_meta1d(1)))
     end if
     output = ptr
   end function get_partial_sum_and_pad
 !-------------------------------------------------------------------------------
   subroutine get_partial_sum_and_pad_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, dim, n_rows, n_cols, nth
     real(real32) :: value
 
-    dim = this%indices(1)
+    dim = this%int_meta1d(1)
     n_rows = size(output, 1)
     n_cols = size(output, 2)
     nth = kernel_team(this, n_rows, n_cols)
     if(dim == 1) then
-       value = upstream_grad(1, this%indices(2))
+       value = upstream_grad(1, this%int_meta1d(2))
     else
-       value = upstream_grad(this%indices(2), 1)
+       value = upstream_grad(this%int_meta1d(2), 1)
     end if
     !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
     do s = 1, n_cols
@@ -3046,8 +3048,8 @@ contains
        nullify(c)
        return
     end if
-    allocate(c%indices(2))
-    c%indices = [dim, 1]
+    allocate(c%int_meta1d(2))
+    c%int_meta1d = [dim, 1]
 
     c%get_partial_left => get_partial_mean
     c%get_partial_left_val => get_partial_mean_val
@@ -3066,26 +3068,26 @@ contains
     real(real32) :: count
     type(array_type), pointer :: ptr
 
-    count = real(size(this%left_operand%val, this%indices(1)), real32)
+    count = real(size(this%left_operand%val, this%int_meta1d(1)), real32)
     if(this%is_forward) then
-       ptr => sum(upstream_grad, dim=this%indices(1)) / count
+       ptr => sum(upstream_grad, dim=this%int_meta1d(1)) / count
     else
-       ptr => spread(upstream_grad / count, dim=this%indices(1), &
-            index=this%indices(2), &
-            ncopies=size(this%left_operand%val, this%indices(1)))
+       ptr => spread(upstream_grad / count, dim=this%int_meta1d(1), &
+            index=this%int_meta1d(2), &
+            ncopies=size(this%left_operand%val, this%int_meta1d(1)))
     end if
     output = ptr
   end function get_partial_mean
 !-------------------------------------------------------------------------------
   subroutine get_partial_mean_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, dim, n_rows, n_cols, nth
     real(real32) :: inv_count, value
 
-    dim = this%indices(1)
+    dim = this%int_meta1d(1)
     n_rows = size(output, 1)
     n_cols = size(output, 2)
     nth = kernel_team(this, n_rows, n_cols)
@@ -3137,8 +3139,8 @@ contains
       c%val(1, 1) = sum(colsum(:, 1)) * inv_count
       call release_scratch(ctx, colsum)
     end block
-    allocate(c%indices(2))
-    c%indices = [1, 1]
+    allocate(c%int_meta1d(2))
+    c%int_meta1d = [1, 1]
 
     c%get_partial_left => get_partial_mean_all
     c%get_partial_left_val => get_partial_mean_all_val
@@ -3171,7 +3173,7 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_mean_all_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     real(real32) :: inv_count
@@ -3220,10 +3222,10 @@ contains
        nullify(c)
        return
     end if
-    allocate(c%indices(1))
-    c%indices = [index]
-    allocate(c%adj_ja(2, 1))
-    c%adj_ja(:, 1) = [dim, size(source%val, dim)]
+    allocate(c%int_meta1d(1))
+    c%int_meta1d = [index]
+    allocate(c%int_meta2d(2, 1))
+    c%int_meta2d(:, 1) = [dim, size(source%val, dim)]
 
     c%get_partial_left => get_partial_spread
     if(source%requires_grad) then
@@ -3240,8 +3242,8 @@ contains
     type(array_type) :: output
     type(array_type), pointer :: ptr
 
-    ptr => unspread(upstream_grad, this%indices(1), this%adj_ja(1, 1), &
-         this%adj_ja(2, 1))
+    ptr => unspread(upstream_grad, this%int_meta1d(1), this%int_meta2d(1, 1), &
+         this%int_meta2d(2, 1))
     output = ptr
   end function get_partial_spread
 !###############################################################################
@@ -3278,10 +3280,10 @@ contains
        nullify(c)
        return
     end if
-    allocate(c%indices(1))
-    c%indices = [index]
-    allocate(c%adj_ja(2, 1))
-    c%adj_ja(:, 1) = [dim, new_size]
+    allocate(c%int_meta1d(1))
+    c%int_meta1d = [index]
+    allocate(c%int_meta2d(2, 1))
+    c%int_meta2d(:, 1) = [dim, new_size]
 
     c%get_partial_left => get_partial_unspread
     if(source%requires_grad) then
@@ -3298,8 +3300,8 @@ contains
     type(array_type) :: output
     type(array_type), pointer :: ptr
 
-    ptr => spread(upstream_grad, this%indices(1), this%adj_ja(1, 1), &
-         this%adj_ja(2, 1))
+    ptr => spread(upstream_grad, this%int_meta1d(1), this%int_meta2d(1, 1), &
+         this%int_meta2d(2, 1))
     output = ptr
   end function get_partial_unspread
 !###############################################################################

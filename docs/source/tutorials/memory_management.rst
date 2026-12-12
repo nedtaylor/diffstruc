@@ -4,7 +4,7 @@ Memory Management
 Every record, value buffer, gradient and scratch buffer belongs to a context
 (``array_context_type``). An ``array_type`` is a non-owning handle: it carries
 an id, views of the context-owned value, gradient and operand data, and copies
-of small metadata arrays (shape, indices, mask and directions). Copying a
+of small metadata arrays (shape, int_meta1d, mask and directions). Copying a
 handle copies the views and metadata, never the value storage, and no handle
 has a finaliser or a reference count.
 
@@ -16,7 +16,7 @@ of the context, either explicitly (``nullify_graph``/``deallocate``) or in bulk
 What the context owns
 ---------------------
 
-* Node records (including ``shape``, ``indices``, masks and directions)
+* Node records (including ``shape``, ``int_meta1d``, masks and directions)
 * Value storage and its ``%val`` view
 * Gradient accumulators (``%grad``)
 * Scratch buffers used by the reverse-mode kernels
