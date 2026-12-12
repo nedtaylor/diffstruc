@@ -43,7 +43,7 @@ set(BUILD_TESTS OFF)
 FetchContent_Declare(
     coreutils
     GIT_REPOSITORY https://github.com/nedtaylor/coreutils.git
-    GIT_TAG        main
+    GIT_TAG        v0.2.0
     FIND_PACKAGE_ARGS NAMES coreutils
 )
 FetchContent_MakeAvailable(coreutils)
@@ -63,6 +63,7 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
   option(BUILD_TESTS "Build the unit tests" ON)
   option(BUILD_EXAMPLES "Build the examples" ON)
   option(USE_BLAS "Use BLAS for optimised matrix operations" OFF)
+  option(USE_OPENMP "Use OpenMP parallel regions in the numeric kernels" OFF)
 else()
   # When used as a dependency, disable tests by default
   set(BUILD_TESTS OFF)
@@ -161,6 +162,13 @@ if(USE_BLAS)
   message(STATUS "BLAS enabled: ${BLAS_LIBRARIES}")
 endif()
 
+# optionally enable OpenMP threading (the library is serial otherwise)
+if(USE_OPENMP)
+  find_package(OpenMP REQUIRED)
+  target_link_libraries(${PROJECT_NAME} PUBLIC OpenMP::OpenMP_Fortran)
+  message(STATUS "OpenMP enabled: ${OpenMP_Fortran_FLAGS}")
+endif()
+
 
 
 # replace ".f90" with ".mod"
@@ -184,6 +192,12 @@ target_compile_options(${PROJECT_NAME} PUBLIC "$<$<CONFIG:Dev>:${DEVFLAGS}>")
 target_compile_options(${PROJECT_NAME} PUBLIC "$<$<CONFIG:Debug>:${DEBUGFLAGS}>")
 target_compile_options(${PROJECT_NAME} PUBLIC "$<$<CONFIG:Parallel_Dev>:${MPFLAGS}>")
 target_compile_options(${PROJECT_NAME} PUBLIC "$<$<CONFIG:Parallel_Dev>:${DEVFLAGS}>")
+
+# The numeric kernels carry !$omp simd directives. Enable them for GNU Fortran
+# without enabling threading; other compilers ignore the directives.
+if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(${PROJECT_NAME} PRIVATE -fopenmp-simd -fversion-loops-for-strides -fvect-cost-model=unlimited)
+endif()
 
 # add library dependencies
 add_dependencies(${PROJECT_NAME} coreutils)

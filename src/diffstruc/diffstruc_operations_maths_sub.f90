@@ -1,8 +1,11 @@
 submodule(diffstruc__operations_maths) diffstruc__operations_maths_sub
   !! Submodule containing implementations of maths operations.
   use coreutils, only: pi
-  use diffstruc__types, only: &
+  use diffstruc__kernels, only: reduce_samples
+  use diffstruc__types, only: canonical, constant_node, &
+       set_operation, &
        operator(+), operator(-), operator(*), operator(/), operator(**), exp
+  use diffstruc__threads, only: kernel_team
 
   real(real32), parameter :: inv_log10 = 1.0_real32 / log(10._real32)
 
@@ -23,9 +26,8 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'abs'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'abs')
+       c%left_operand => canonical(a)
     end if
   end function abs_array
 !-------------------------------------------------------------------------------
@@ -42,7 +44,7 @@ contains
   pure subroutine get_partial_abs_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = sign(1._real32, this%val) * upstream_grad
@@ -66,9 +68,8 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'sqrt'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'sqrt')
+       c%left_operand => canonical(a)
     end if
   end function sqrt_array
 !-------------------------------------------------------------------------------
@@ -85,7 +86,7 @@ contains
   pure subroutine get_partial_sqrt_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = upstream_grad * (0.5_real32 / this%val)
@@ -110,9 +111,8 @@ contains
 
     ! if(array%requires_grad) then
     !    c%requires_grad = .true.
-    !    c%operation = 'sign'
-    !    c%left_operand => array
-    !    c%owns_left_operand = array%is_temporary
+    !    call set_operation(c, 'sign')
+    !    c%left_operand => canonical(array)
     ! end if
   end function sign_array
 !###############################################################################
@@ -133,9 +133,8 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'sigmoid'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'sigmoid')
+       c%left_operand => canonical(a)
     end if
   end function sigmoid_array
 !-------------------------------------------------------------------------------
@@ -152,13 +151,13 @@ contains
     ptr => 1._real32 - this
     ptr => upstream_grad * this * ptr
     this%is_temporary = this_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_sigmoid
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_sigmoid_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = upstream_grad * this%val * (1.0_real32 - this%val)
@@ -184,18 +183,15 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'gaussian'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'gaussian')
+       c%left_operand => canonical(a)
     end if
     allocate(b_array)
-    b_array%is_sample_dependent = .false.
+    call b_array%allocate(array_shape=[2, 1], sample_dependent=.false.)
     b_array%requires_grad = .false.
-    call b_array%allocate(array_shape=[2, 1])
     b_array%val(1,1) = mu
     b_array%val(2,1) = sigma
-    c%right_operand => b_array
-    c%owns_right_operand = .true.
+    c%right_operand => canonical(b_array)
 
   end function gaussian_array
 !-------------------------------------------------------------------------------
@@ -224,7 +220,7 @@ contains
   pure subroutine get_partial_gaussian_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = -upstream_grad * this%val * &
@@ -254,9 +250,8 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'log10'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'log10')
+       c%left_operand => canonical(a)
     end if
   end function log10_array
 !-------------------------------------------------------------------------------
@@ -272,13 +267,13 @@ contains
     this%left_operand%is_temporary = .false.
     ptr => upstream_grad * inv_log10 / this%left_operand
     this%left_operand%is_temporary = left_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_log10
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_log10_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = upstream_grad * inv_log10 / this%left_operand%val
@@ -293,8 +288,19 @@ contains
     class(array_type), intent(in), target :: a
     type(array_type), pointer :: c
 
+    type(array_type), pointer :: na, nc
+
+    integer :: i, s
+
+    na => canonical(a)
     c => a%create_result()
-    c%val = a%val * a%val
+    nc => c
+    do s = 1, size(na%store, 2)
+       !$omp simd
+       do i = 1, size(na%store, 1)
+          nc%store(i,s) = na%store(i,s) * na%store(i,s)
+       end do
+    end do
 
     c%get_partial_left => get_partial_squared
     c%get_partial_left_val => get_partial_squared_val
@@ -302,9 +308,8 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'squared'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'squared')
+       c%left_operand => canonical(a)
     end if
   end function squared_array
 !-------------------------------------------------------------------------------
@@ -320,37 +325,59 @@ contains
     this%left_operand%is_temporary = .false.
     ptr => upstream_grad * this%left_operand * 2._real32
     this%left_operand%is_temporary = left_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_squared
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_squared_val(this, upstream_grad, output)
+  subroutine get_partial_squared_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    output = upstream_grad * this%left_operand%val * 2._real32
+    integer :: i, s, n, ns, nth
+    n = size(output, 1)
+    ns = size(output, 2)
+    nth = kernel_team(this, n, ns)
+    !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+    do s = 1, ns
+       !$omp simd
+       do i = 1, n
+          output(i,s) = upstream_grad(i,s) * this%left_operand%val(i,s) * 2._real32
+       end do
+    end do
   end subroutine get_partial_squared_val
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_squared_val_sum(this, upstream_grad, output)
+  subroutine get_partial_squared_val_sum(this, upstream_grad, output)
     !! Fused partial+sum for squared: output(:,1) = sum_s(upstream * left_op * 2)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: s, n_samples
+    integer :: i, s, ib, iend, n, ns, nth
 
-    n_samples = size(upstream_grad, 2)
+    n = size(output)
+    ns = size(upstream_grad, 2)
+    nth = kernel_team(this, n, ns)
     if(.not.this%left_operand%is_sample_dependent)then
-       output(:) = upstream_grad(:,1)
-       do s = 2, n_samples
-          output(:) = output(:) + upstream_grad(:,s)
-       end do
+       call reduce_samples(output, upstream_grad, n, ns, nth)
        output(:) = output(:) * this%left_operand%val(:,1) * 2._real32
+    else if(nth > 1) then
+       output(:) = upstream_grad(:,1) * this%left_operand%val(:,1) * 2._real32
+       !$omp parallel do if(nth > 1) num_threads(nth) schedule(static)
+       do ib = 1, n, 128
+          iend = min(n, ib + 127)
+          do s = 2, ns
+             !$omp simd
+             do i = ib, iend
+                output(i) = output(i) + &
+                     upstream_grad(i,s) * this%left_operand%val(i,s) * 2._real32
+             end do
+          end do
+       end do
     else
        output(:) = upstream_grad(:,1) * this%left_operand%val(:,1) * 2._real32
-       do s = 2, n_samples
+       do s = 2, ns
           output(:) = output(:) + &
                upstream_grad(:,s) * this%left_operand%val(:,s) * 2._real32
        end do
@@ -374,9 +401,8 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'cubed'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'cubed')
+       c%left_operand => canonical(a)
     end if
   end function cubed_array
 !-------------------------------------------------------------------------------
@@ -392,17 +418,19 @@ contains
     this%left_operand%is_temporary = .false.
     ptr => upstream_grad * this%left_operand * this%left_operand * 3._real32
     this%left_operand%is_temporary = left_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_cubed
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_cubed_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = upstream_grad * this%left_operand%val * this%left_operand%val * 3._real32
   end subroutine get_partial_cubed_val
 !###############################################################################
+
+
 
 end submodule diffstruc__operations_maths_sub

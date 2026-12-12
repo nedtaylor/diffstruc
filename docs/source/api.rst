@@ -35,10 +35,15 @@ Key types:
 
 * ``array_type``: The core type for differentiable arrays
 
-  * ``allocate()``: Allocate array storage
-  * ``deallocate()``: Free array storage
+  * ``allocate()``: Allocate array storage (last shape entry = sample count;
+    ``sample_dependent=``/``temporary=`` keyword flags)
+  * ``deallocate()``: Release this handle's node storage back to its context
   * ``set_requires_grad()``: Enable gradient tracking
+  * ``set_direction()`` / ``set_directions()``: Set one or several forward-mode
+    seed directions
   * ``grad_forward()``: Compute gradients using forward mode
+  * ``grad_forward_multi()``: Compute forward-mode derivatives for several
+    seed directions at once
   * ``grad_reverse()``: Compute gradients using reverse mode (backpropagation)
   * ``nullify_graph()``: Clean up computation graph
   * ``duplicate_graph()``: Duplicate a computation graph
@@ -47,9 +52,19 @@ Key operations supported:
 
 * Arithmetic: ``+``, ``-``, ``*``, ``/``, ``**``
 * Trigonometric: ``sin``, ``cos``, ``tan``, ``asin``, ``acos``, ``atan``
-* Hyperbolic: ``sinh``, ``cosh``, ``tanh``
+* Hyperbolic: ``sinh``, ``cosh``, ``tanh``, ``tanhf`` (approximate kernel)
 * Exponential/Logarithmic: ``exp``, ``log``, ``log10``
-* Linear Algebra: ``matmul``, ``transpose``
+* Linear Algebra: ``matmul``, ``gemm``, ``transpose``
 * Reduction: ``sum``, ``mean``
+
+Memory ownership:
+
+* ``array_context_type``: The owner of records, values and gradients
+* ``context_of()``, ``canonical()``, ``live()``: Resolve a handle to its record
+* ``default_context``, ``set_default_context()``, ``reset_default_context()``:
+  The process-wide context and bulk release
+* ``checkpoint_context()`` / ``rollback_context()``: Mark a point in a context
+  and release every record created after it
+* ``reset_context()``: Release every record a named context owns
 
 For complete details and source code, please refer to the FORD documentation linked above.

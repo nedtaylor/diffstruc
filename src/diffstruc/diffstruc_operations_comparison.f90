@@ -1,7 +1,8 @@
 module diffstruc__operations_comparison
   !! This module contains comparison operations for the diffstruc library.
   use coreutils, only: real32, stop_program
-  use diffstruc__types, only: array_type, get_partial, &
+  use diffstruc__types, only: canonical, constant_node, array_type, get_partial, &
+       set_operation, &
        operator(+), operator(-), operator(*), operator(**)
   implicit none
 
@@ -108,12 +109,14 @@ contains
 
     c => tsource%create_result(array_shape=[size(tsource%val,1), size(tsource%val,2)])
     ! merge 1D array by using shape to swap dimensions
-    do concurrent(i=1:size(tsource%val,1), j=1:size(tsource%val,2))
-       if(mask(i,j)) then
-          c%val(i,j) = tsource%val(i,j)
-       else
-          c%val(i,j) = fsource%val(i,j)
-       end if
+    do i = 1,size(tsource%val, 1)
+       do j = 1,size(tsource%val, 2)
+          if(mask(i,j)) then
+             c%val(i,j) = tsource%val(i,j)
+          else
+             c%val(i,j) = fsource%val(i,j)
+          end if
+       end do
     end do
     c%mask = mask
 
@@ -124,11 +127,9 @@ contains
     if(tsource%requires_grad.or. fsource%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = tsource%is_forward .or. fsource%is_forward
-       c%operation = 'merge'
-       c%left_operand => tsource
-       c%right_operand => fsource
-       c%owns_left_operand = tsource%is_temporary
-       c%owns_right_operand = fsource%is_temporary
+       call set_operation(c, 'merge')
+       c%left_operand => canonical(tsource)
+       c%right_operand => canonical(fsource)
     end if
   end function merge_array
 !-------------------------------------------------------------------------------
@@ -148,12 +149,14 @@ contains
 
     c => tsource%create_result(array_shape=[size(tsource%val,1), size(tsource%val,2)])
     ! merge 1D array by using shape to swap dimensions
-    do concurrent(i=1:size(tsource%val,1), j=1:size(tsource%val,2))
-       if(mask(i,j)) then
-          c%val(i,j) = tsource%val(i,j)
-       else
-          c%val(i,j) = fsource
-       end if
+    do i = 1,size(tsource%val, 1)
+       do j = 1,size(tsource%val, 2)
+          if(mask(i,j)) then
+             c%val(i,j) = tsource%val(i,j)
+          else
+             c%val(i,j) = fsource
+          end if
+       end do
     end do
     c%mask = mask
 
@@ -162,9 +165,8 @@ contains
     if(tsource%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = tsource%is_forward
-       c%operation = 'merge_scalar'
-       c%left_operand => tsource
-       c%owns_left_operand = tsource%is_temporary
+       call set_operation(c, 'merge_scalar')
+       c%left_operand => canonical(tsource)
     end if
   end function merge_scalar
 !-------------------------------------------------------------------------------
@@ -188,7 +190,7 @@ contains
     type(array_type), pointer :: c
 
     integer :: i, j !, itmp1
-    !  integer, dimension(:,:), allocatable :: adj_ja_tmp
+    !  integer, dimension(:,:), allocatable :: int_meta2d_tmp
 
     if(allocated(tsource%shape))then
        if(size(tsource%shape) .ne. 1)then
@@ -199,25 +201,27 @@ contains
     allocate(c)
     call c%allocate(array_shape=[size(tsource%val,1), size(tsource%val,2)])
     ! merge 1D array by using shape to swap dimensions
-    !  allocate(adj_ja_tmp(1, size(mask)))
+    !  allocate(int_meta2d_tmp(1, size(mask)))
     !  itmp1 = 0
-    do concurrent( i = 1: size(tsource%val,1), j = 1: size(tsource%val,2))
-       if(mask(i,j)) then
-          c%val(i,j) = tsource%val(i,j)
-          !  if(.not.allocated(c%indices))then
-          !    c%indices = [i]
-          !  elseif(c%indices(size(c%indices)) .ne. i) then
-          !    c%indices = [c%indices, i]
-          !  end if
-          !  itmp1 = itmp1 + 1
-          !  adj_ja_tmp(1,itmp1) = j
-       else
-          c%val(i,j) = fsource(i,j)
-       end if
+    do i = 1, size(tsource%val, 1)
+       do j = 1, size(tsource%val, 2)
+          if(mask(i,j)) then
+             c%val(i,j) = tsource%val(i,j)
+             !  if(.not.allocated(c%int_meta1d))then
+             !    c%int_meta1d = [i]
+             !  elseif(c%int_meta1d(size(c%int_meta1d)) .ne. i) then
+             !    c%int_meta1d = [c%int_meta1d, i]
+             !  end if
+             !  itmp1 = itmp1 + 1
+             !  int_meta2d_tmp(1,itmp1) = j
+          else
+             c%val(i,j) = fsource(i,j)
+          end if
+       end do
     end do
     c%mask = mask
-    !  allocate(c%adj_ja(1, itmp1))
-    !  c%adj_ja(1,:) = adj_ja_tmp(1,1:itmp1)
+    !  allocate(c%int_meta2d(1, itmp1))
+    !  c%int_meta2d(1,:) = int_meta2d_tmp(1,1:itmp1)
 
 
     c%get_partial_left => get_partial_merge_left
@@ -225,9 +229,8 @@ contains
     if(tsource%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = tsource%is_forward
-       c%operation = 'merge'
-       c%left_operand => tsource
-       c%owns_left_operand = tsource%is_temporary
+       call set_operation(c, 'merge')
+       c%left_operand => canonical(tsource)
     end if
   end function merge_real2d
 !-------------------------------------------------------------------------------
@@ -239,7 +242,7 @@ contains
     type(array_type), pointer :: ptr
 
     ptr => merge(upstream_grad, 0._real32, this%mask)
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_merge_left
 !-------------------------------------------------------------------------------
   function get_partial_merge_right(this, upstream_grad) result(output)
@@ -250,23 +253,25 @@ contains
     type(array_type), pointer :: ptr
 
     ptr => merge(0._real32, upstream_grad, this%mask)
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_merge_right
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_merge_left_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j
 
-    do concurrent(i = 1:size(this%val,1), j = 1:size(this%val,2))
-       if(this%mask(i,j)) then
-          output(i,j) = upstream_grad(i,j)
-       else
-          output(i,j) = 0._real32
-       end if
+    do i = 1,size(this%val, 1)
+       do j = 1,size(this%val, 2)
+          if(this%mask(i,j)) then
+             output(i,j) = upstream_grad(i,j)
+          else
+             output(i,j) = 0._real32
+          end if
+       end do
     end do
 
   end subroutine get_partial_merge_left_val
@@ -274,17 +279,19 @@ contains
   pure subroutine get_partial_merge_right_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j
 
-    do concurrent(i = 1:size(this%val,1), j = 1:size(this%val,2))
-       if(this%mask(i,j)) then
-          output(i,j) = 0._real32
-       else
-          output(i,j) = upstream_grad(i,j)
-       end if
+    do i = 1,size(this%val, 1)
+       do j = 1,size(this%val, 2)
+          if(this%mask(i,j)) then
+             output(i,j) = 0._real32
+          else
+             output(i,j) = upstream_grad(i,j)
+          end if
+       end do
     end do
 
   end subroutine get_partial_merge_right_val

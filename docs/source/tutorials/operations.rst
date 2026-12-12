@@ -75,16 +75,27 @@ The interface for the ``get_partial_left_val`` and ``get_partial_right_val`` fun
   interface
      pure subroutine get_partial_val(this, upstream_grad, output)
        class(array_type), intent(in) :: this
-       real(real32), dimension(:,:), intent(in) :: upstream_grad
+       real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
        real(real32), dimension(:,:), intent(out) :: output
      end subroutine get_partial_val
   end interface
 
-The former set are used for forward mode differentiation, while the latter are used exclusively for reverse mode differentiation.
-A future release may use ``get_partial`` for reverse mode also (if a computational graph needs to be built during reverse mode traversal), but for now it is only used in forward mode.
-The reason that some operations in diffstruc still define a ``get_partial`` function is a legacy reason in case this reverse mode graph building needs to be reintroduced in the future.
+The former set are used for forward mode differentiation, while the latter are
+used for reverse mode by built-in operations (and by custom operations that opt
+in, see below).
+The engine stores both the operation name (``c%operation``) and an integer
+opcode, and reverse mode dispatches on the opcode. A **custom** operation must
+give itself a name that is not a built-in operation name; use
+``call set_operation(c, 'my_op')`` to set the name and opcode consistently, or
+assign ``c%operation`` directly and leave the opcode at ``op_none``. Without
+the value-partial opt-in, reverse mode uses the graph partial
+(``get_partial_left``/``get_partial_right``), which is always correct. The value
+partials are an optimisation: the engine trusts them for built-in operations,
+and for a custom operation when the node sets ``value_partial_ok = .true.``.
 
-Depending on the operation, you might only need to define one of these (priority is given to the left operand if only one is defined).
+Depending on the operation, you might only need to define one of these (priority is given to the left operand if only one is defined). Reverse mode only
+needs one of ``get_partial_left`` / ``get_partial_right`` for each operand that
+can carry a gradient, so a one-operand operation only needs the left one.
 
 A simple example of a custom operation that takes in one operand and computes the cosine is shown below.
 Focus on the parts marked with comments.
@@ -120,12 +131,16 @@ Focus on the parts marked with comments.
 
       c%get_partial_left => get_partial_left_custom_op
       c%get_partial_left_val => get_partial_left_custom_op_val
+      c%value_partial_ok = .true.   ! opt in to the value partial
       if(a%requires_grad) then
         c%requires_grad = .true.
         c%is_forward = a%is_forward
-        c%operation = 'cos'
+        !! Use a name that no built-in operation uses. set_operation sets the
+        !! name and opcode consistently; direct c%operation assignment leaves
+        !! the opcode at op_none. The value partial is used here because
+        !! value_partial_ok is set above.
+        call set_operation(c, 'my_cos')
         c%left_operand => a
-        c%owns_left_operand = a%is_temporary
       end if
     end function my_custom_op
 
@@ -160,7 +175,7 @@ Focus on the parts marked with comments.
     pure subroutine get_partial_left_custom_op_val(this, upstream_grad, output)
       implicit none
       class(array_type), intent(in) :: this
-      real(real32), dimension(:,:), intent(in) :: upstream_grad
+      real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
       real(real32), dimension(:,:), intent(out) :: output
 
       !!-----------------------------------------------
@@ -174,36 +189,3 @@ Focus on the parts marked with comments.
 
 For one with two operands, you would similarly define ``get_partial_right_custom_op``, ``get_partial_right_custom_op_val``, and associate the ``right_operand`` pointer of the result.
 For how this works, see the built-in matmul operation in the source code (:git:`diffstruc_operations_linalg_sub.f90<src/diffstruc/diffstruc_operations_linalg_sub.f90>`)
-
-
-.. _compiler-note-temporaries-ops:
-
-Chaining Operations issues
---------------------------
-
-
-.. warning::
-
-   When chaining overloaded operators on ``array_type``, expressions that group
-   intermediate results in brackets may trigger **compiler-generated
-   temporaries**. For example:
-
-   .. code-block:: fortran
-
-      y => (w * x)**2
-
-   This is a known limitation with some compilers. It works correctly with
-   **gfortran**, but can fail with **flang**: the temporary produced by
-   ``(w * x)`` may not have its ``is_temporary`` flag propagated correctly
-   into the subsequent ``**`` call, which can cause incorrect gradient
-   computation or memory errors.
-
-   **Recommended workaround** — store intermediate results explicitly:
-
-   .. code-block:: fortran
-
-      tmp => w * x
-      y => tmp**2
-
-   This makes ownership and lifetime unambiguous and avoids differences in
-   how compilers handle temporaries in operator-overloaded expressions.
