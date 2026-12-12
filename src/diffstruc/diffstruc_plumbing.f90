@@ -141,8 +141,8 @@ contains
     this%visit_tag = node%visit_tag
     if(allocated(node%shape)) this%shape = node%shape
     this%val => node%val
-    if(allocated(node%indices)) this%indices = node%indices
-    if(allocated(node%adj_ja)) this%adj_ja = node%adj_ja
+    if(allocated(node%int_meta1d)) this%int_meta1d = node%int_meta1d
+    if(allocated(node%int_meta2d)) this%int_meta2d = node%int_meta2d
     if(allocated(node%mask)) this%mask = node%mask
     if(allocated(node%direction)) this%direction = node%direction
     if(allocated(node%directions)) this%directions = node%directions
@@ -221,8 +221,8 @@ contains
        end if
        dst%val => dst%store
     end if
-    if(allocated(src%indices)) dst%indices = src%indices
-    if(allocated(src%adj_ja)) dst%adj_ja = src%adj_ja
+    if(allocated(src%int_meta1d)) dst%int_meta1d = src%int_meta1d
+    if(allocated(src%int_meta2d)) dst%int_meta2d = src%int_meta2d
     if(allocated(src%mask)) dst%mask = src%mask
     if(allocated(src%direction)) dst%direction = src%direction
     if(allocated(src%directions)) dst%directions = src%directions
@@ -285,7 +285,7 @@ contains
     grad%requires_grad = .not. node%is_scalar
     call set_operation(grad, 'none')
     grad%val = 0.0_real32
-    if(allocated(node%indices)) grad%indices = node%indices
+    if(allocated(node%int_meta1d)) grad%int_meta1d = node%int_meta1d
     node%grad => grad
   end function attach_gradient
 !###############################################################################
@@ -443,8 +443,8 @@ contains
     this%id = 0
     this%allocated = .false.
     if(allocated(this%shape)) deallocate(this%shape)
-    if(allocated(this%indices)) deallocate(this%indices)
-    if(allocated(this%adj_ja)) deallocate(this%adj_ja)
+    if(allocated(this%int_meta1d)) deallocate(this%int_meta1d)
+    if(allocated(this%int_meta2d)) deallocate(this%int_meta2d)
     if(allocated(this%mask)) deallocate(this%mask)
     if(allocated(this%direction)) deallocate(this%direction)
     if(allocated(this%directions)) deallocate(this%directions)

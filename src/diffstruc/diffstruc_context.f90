@@ -283,8 +283,8 @@ contains
     call give_value(ctx, node%store)
     node%val => null()
     if(allocated(node%shape)) deallocate(node%shape)
-    if(allocated(node%indices)) deallocate(node%indices)
-    if(allocated(node%adj_ja)) deallocate(node%adj_ja)
+    if(allocated(node%int_meta1d)) deallocate(node%int_meta1d)
+    if(allocated(node%int_meta2d)) deallocate(node%int_meta2d)
     if(allocated(node%mask)) deallocate(node%mask)
     if(allocated(node%direction)) deallocate(node%direction)
     if(allocated(node%directions)) deallocate(node%directions)
@@ -597,8 +597,8 @@ contains
     node%phase = 0
     node%self => node
     if(allocated(node%shape)) deallocate(node%shape)
-    if(allocated(node%indices)) deallocate(node%indices)
-    if(allocated(node%adj_ja)) deallocate(node%adj_ja)
+    if(allocated(node%int_meta1d)) deallocate(node%int_meta1d)
+    if(allocated(node%int_meta2d)) deallocate(node%int_meta2d)
     if(allocated(node%mask)) deallocate(node%mask)
     if(allocated(node%direction)) deallocate(node%direction)
     if(allocated(node%directions)) deallocate(node%directions)

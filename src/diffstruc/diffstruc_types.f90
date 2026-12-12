@@ -221,7 +221,7 @@ module diffstruc__types
      !! The first components identify the context-owned node record. Value
      !! storage, gradients and operand links are views: pointers into storage
      !! owned by that node's context, or pointers to another context-owned
-     !! node. Small metadata arrays (shape, indices, mask and forward-mode
+     !! node. Small metadata arrays (shape, int_meta1d, mask and forward-mode
      !! directions) are copied into the handle when it is bound. A handle never
      !! owns value storage, so no destructor, finaliser or reference count is
      !! needed.
@@ -254,10 +254,12 @@ module diffstruc__types
      !! Array values owned by the node record (rank 2, element x sample)
      real(real32), dimension(:, :), contiguous, pointer :: val => null()
      !! View of `store` for handle-based access (never owns memory)
-     integer, dimension(:), allocatable :: indices
-     !! Indices used for gradient accumulation (copied into a bound handle)
-     integer, dimension(:, :), allocatable :: adj_ja
-     !! Auxiliary integer data for an operation
+     integer, dimension(:), allocatable :: int_meta1d
+     !! Rank-1 operation-specific integer metadata: parameters and index
+     !! lists (copied into a bound handle)
+     integer, dimension(:, :), allocatable :: int_meta2d
+     !! Rank-2 operation-specific integer metadata; row 1 is usually the
+     !! dimension
      logical, dimension(:, :), allocatable :: mask
      !! Mask data for an operation (copied into a bound handle)
      logical :: requires_grad = .false.
