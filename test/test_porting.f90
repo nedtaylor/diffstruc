@@ -228,7 +228,7 @@ contains
     !! value_partial_ok = .true.; this test leaves that unset, so reverse mode
     !! takes the graph partial above.
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = 2.0_real32 * upstream_grad * this%left_operand%val

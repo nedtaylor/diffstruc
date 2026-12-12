@@ -810,7 +810,7 @@ contains
     !! Accumulates gradients by walking the graph backwards.
     type(array_type), intent(inout), target :: node
     !! Node whose operands receive gradient
-    real(real32), dimension(:,:), intent(in) :: upstream
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream
     !! Gradient of the node's value
     integer, intent(in) :: depth
     !! Current recursion depth
@@ -1023,7 +1023,8 @@ contains
     type(array_type), pointer :: mult, other, ml, mr, d, w
     type(array_context_type) :: ctx
     type(context_state), pointer :: state
-    real(real32), dimension(:,:), pointer :: dd, dwp, oap, basis
+    real(real32), dimension(:,:), pointer, contiguous :: dd, dwp, oap
+    real(real32), dimension(:,:), pointer :: basis
     integer :: op
     logical :: mult_left
     integer :: temp_array(2)
@@ -1373,7 +1374,7 @@ contains
     !! The operand (may be null)
     integer, intent(in) :: side
     !! 1 for the left operand, 2 for the right operand
-    real(real32), dimension(:,:), intent(in) :: upstream
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream
     !! Gradient of the parent's value
     integer, intent(in) :: depth
     !! Current recursion depth
@@ -1391,9 +1392,9 @@ contains
     type(array_type), pointer :: upnode, nleft
     type(array_context_type) :: ctx
     type(context_state), pointer :: state
-    real(real32), dimension(:, :), pointer :: pval
-    real(real32), dimension(:, :), pointer :: reduced
-    real(real32), dimension(:, :), pointer :: upstream_full
+    real(real32), dimension(:, :), pointer, contiguous :: pval
+    real(real32), dimension(:, :), pointer, contiguous :: reduced
+    real(real32), dimension(:, :), pointer, contiguous :: upstream_full
     real(real32), dimension(:, :), allocatable :: partial
     integer :: i, n_elem, ncols, n_samples, s, nth
     logical :: has_direction, value_ok, sum_ok, needs_recurse, done
@@ -1942,7 +1943,7 @@ contains
     !! Evaluates a node's partial derivative numerically into a buffer.
     type(array_type), intent(inout), target :: node
     !! Operation node
-    real(real32), dimension(:,:), intent(in) :: upstream
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream
     !! Gradient of the node's value
     integer, intent(in) :: side
     !! Which operand
@@ -2625,7 +2626,7 @@ contains
 !-------------------------------------------------------------------------------
   subroutine get_partial_exp_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, n, ns, nth
@@ -2644,7 +2645,7 @@ contains
 !-------------------------------------------------------------------------------
   subroutine get_partial_exp_val_sum(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: s, n, ns, nth
@@ -2708,7 +2709,7 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_log_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s
@@ -2778,7 +2779,7 @@ contains
 !-------------------------------------------------------------------------------
   subroutine get_partial_sum_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, dim, n_rows, n_cols, nth
@@ -2810,7 +2811,7 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_sum_val_sum(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: dim, n_samples
@@ -2883,7 +2884,7 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_sum_all_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
 #ifdef __INTEL_LLVM_COMPILER
@@ -2911,7 +2912,7 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_sum_all_val_sum(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
 #ifdef __INTEL_LLVM_COMPILER
@@ -2992,7 +2993,7 @@ contains
 !-------------------------------------------------------------------------------
   subroutine get_partial_sum_and_pad_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, dim, n_rows, n_cols, nth
@@ -3080,7 +3081,7 @@ contains
 !-------------------------------------------------------------------------------
   subroutine get_partial_mean_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, dim, n_rows, n_cols, nth
@@ -3172,7 +3173,7 @@ contains
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_mean_all_val(this, upstream_grad, output)
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     real(real32) :: inv_count

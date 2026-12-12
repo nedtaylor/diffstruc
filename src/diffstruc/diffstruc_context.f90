@@ -468,7 +468,7 @@ contains
     !! The owning context
     integer, dimension(2), intent(in) :: array_shape
     !! Shape of the scratch buffer
-    real(real32), dimension(:, :), pointer :: buffer
+    real(real32), dimension(:, :), pointer, contiguous :: buffer
     !! The scratch buffer
 
     ! Local variables

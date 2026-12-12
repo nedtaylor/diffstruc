@@ -259,7 +259,7 @@ contains
   pure subroutine get_partial_merge_left_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j
@@ -279,7 +279,7 @@ contains
   pure subroutine get_partial_merge_right_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j

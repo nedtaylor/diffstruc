@@ -105,7 +105,7 @@ module diffstruc__types
      !! operations to keep steady-state allocation at zero.
      integer, dimension(2) :: array_shape = 0
      logical :: in_use = .false.
-     real(real32), dimension(:, :), pointer :: array => null()
+     real(real32), dimension(:, :), pointer, contiguous :: array => null()
   end type pooled_buffer
 
   type :: ad_registry
@@ -587,14 +587,14 @@ module diffstruc__types
 
      module subroutine get_partial_val(this, upstream_grad, output)
        class(array_type), intent(in) :: this
-       real(real32), dimension(:,:), intent(in) :: upstream_grad
+       real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
        real(real32), dimension(:,:), intent(out) :: output
      end subroutine get_partial_val
 
      module subroutine get_partial_val_sum(this, upstream_grad, output)
        !! Sum-reduced partial derivative: output = sum(partial, dim=2)
        class(array_type), intent(in) :: this
-       real(real32), dimension(:,:), intent(in) :: upstream_grad
+       real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
        real(real32), dimension(:), intent(out) :: output
      end subroutine get_partial_val_sum
   end interface
@@ -940,7 +940,7 @@ module diffstruc__types
      module function acquire_scratch(ctx, array_shape) result(buffer)
        type(array_context_type), intent(in) :: ctx
        integer, dimension(2), intent(in) :: array_shape
-       real(real32), dimension(:, :), pointer :: buffer
+       real(real32), dimension(:, :), pointer, contiguous :: buffer
      end function acquire_scratch
 
      module subroutine release_scratch(ctx, buffer)

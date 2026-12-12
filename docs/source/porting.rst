@@ -251,6 +251,18 @@ built-in operations automatically; for a custom node it uses them only when the
 node sets ``value_partial_ok = .true.``. Without that opt-in, reverse mode uses
 the graph partial, which is always correct but slower.
 
+The ``upstream_grad`` dummy argument of these value partials is now declared
+``contiguous``::
+
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
+
+The engine guarantees that every upstream buffer it passes is contiguous, so
+the attribute lets a partial rely on that guarantee (for example to vectorise
+more aggressively or to call BLAS directly). This is a breaking change to the
+procedure-pointer interface: a custom operation whose value partial omits
+``contiguous`` will no longer match it, so add the attribute to every
+``get_partial_left_val`` / ``get_partial_right_val`` and ``_val_sum`` variant.
+
 Ownership and lifetime rules
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

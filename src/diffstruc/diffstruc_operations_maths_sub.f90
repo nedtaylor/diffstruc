@@ -44,7 +44,7 @@ contains
   pure subroutine get_partial_abs_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = sign(1._real32, this%val) * upstream_grad
@@ -86,7 +86,7 @@ contains
   pure subroutine get_partial_sqrt_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = upstream_grad * (0.5_real32 / this%val)
@@ -157,7 +157,7 @@ contains
   pure subroutine get_partial_sigmoid_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = upstream_grad * this%val * (1.0_real32 - this%val)
@@ -220,7 +220,7 @@ contains
   pure subroutine get_partial_gaussian_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = -upstream_grad * this%val * &
@@ -273,7 +273,7 @@ contains
   pure subroutine get_partial_log10_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = upstream_grad * inv_log10 / this%left_operand%val
@@ -331,7 +331,7 @@ contains
   subroutine get_partial_squared_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, n, ns, nth
@@ -351,7 +351,7 @@ contains
     !! Fused partial+sum for squared: output(:,1) = sum_s(upstream * left_op * 2)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, s, ib, iend, n, ns, nth
@@ -424,7 +424,7 @@ contains
   pure subroutine get_partial_cubed_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = upstream_grad * this%left_operand%val * this%left_operand%val * 3._real32

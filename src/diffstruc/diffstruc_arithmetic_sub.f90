@@ -175,7 +175,7 @@ contains
   subroutine get_partial_add_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, n, ns, nth
@@ -208,7 +208,7 @@ contains
     !! Fused partial+sum for add: output(:,1) = sum_over_samples(upstream_grad)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: n, ns, nth
@@ -381,7 +381,7 @@ contains
   subroutine get_partial_negate_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: n, ns, nth
@@ -411,7 +411,7 @@ contains
     !! Fused partial+sum for negate: output(:,1) = -sum_over_samples(upstream_grad)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: n, ns, nth
@@ -670,7 +670,7 @@ contains
   subroutine get_partial_multiply_left_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, n, ns, nth, n_other, n_node, ur, uc
@@ -753,7 +753,7 @@ contains
   subroutine get_partial_multiply_right_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, n, ns, nth, n_other, n_node, ur, uc
@@ -819,7 +819,7 @@ contains
     !! Fused partial+sum for multiply left: output(:,1) = sum_s(upstream*right_op)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
     real(real32), dimension(size(upstream_grad, 2)) :: rows
 
@@ -860,7 +860,7 @@ contains
     !! Fused partial+sum for multiply right: output(:,1) = sum_s(upstream*left_op)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
     real(real32), dimension(size(upstream_grad, 2)) :: rows
 
@@ -911,7 +911,7 @@ contains
   pure subroutine get_partial_multiply_logical_left_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s
@@ -1109,7 +1109,7 @@ contains
   pure subroutine get_partial_divide_left_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s
@@ -1138,7 +1138,7 @@ contains
   pure subroutine get_partial_divide_right_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s
@@ -1328,7 +1328,7 @@ contains
   pure subroutine get_partial_power_base_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     if(all(abs(this%right_operand%val - 1._real32).lt.1.E-6_real32))then
@@ -1350,7 +1350,7 @@ contains
     !! Fused partial+sum for power base: output(:,1) = sum_s(d(a^n)/da * upstream)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: s, n_samples
