@@ -1,6 +1,7 @@
 submodule(diffstruc__operations_linalg) diffstruc__operations_linalg_sub
   !! Submodule containing implementations of linear algebra operations
   use coreutils, only: stop_program
+  use diffstruc__types, only: canonical, constant_node, set_operation
 
 #ifdef USE_BLAS
   interface
@@ -37,7 +38,6 @@ contains
     integer :: s, m, k, n, num_samples
     character(len=128) :: err_msg
     real(real32), pointer :: temp(:,:)
-
     if(.not.a%is_sample_dependent)then
        if(size(b%shape).ne.1)then
           write(err_msg,'("Matrix multiplication not implemented for array ''b'' &
@@ -89,6 +89,9 @@ contains
     end if
 
     c%is_sample_dependent = .true.
+    ! The value-level partials cover the common matrix-times-vector layout;
+    ! use them instead of building a transpose/matmul graph each pass.
+    if(size(a%shape) == 2) c%value_partial_ok = .true.
     c%get_partial_left => get_partial_matmul_left
     c%get_partial_right => get_partial_matmul_right
     c%get_partial_left_val => get_partial_matmul_left_val
@@ -98,11 +101,9 @@ contains
     if(a%requires_grad .or. b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'matmul'
-       c%left_operand => a
-       c%right_operand => b
-       c%owns_left_operand = a%is_temporary
-       c%owns_right_operand = b%is_temporary
+       call set_operation(c, 'matmul')
+       c%left_operand => canonical(a)
+       c%right_operand => canonical(b)
     end if
   end function matmul_arrays
 !-------------------------------------------------------------------------------
@@ -114,7 +115,6 @@ contains
     class(array_type), intent(in), target :: a
     real(real32), dimension(:,:), intent(in) :: b
     type(array_type), pointer :: c
-    type(array_type), pointer :: b_array
 
     integer :: s, i, rows, cols, num_samples
 
@@ -144,18 +144,11 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'matmul_scalar'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'matmul_scalar')
+       c%left_operand => canonical(a)
     end if
-    allocate(b_array)
-    b_array%is_sample_dependent = .false.
-    b_array%shape = shape(b)
-    b_array%requires_grad = .false.
-    call b_array%allocate(array_shape=[size(b,1), size(b,2), 1])
-    b_array%val(:,1) = reshape(b, [size(b,1)*size(b,2)])
-    c%right_operand => b_array
-    c%owns_right_operand = .true.
+    c%right_operand => constant_node(a, reshape(b, [size(b,1)*size(b,2), 1]))
+    c%right_operand%shape = shape(b)
   end function matmul_real2d
 !-------------------------------------------------------------------------------
   module function real2d_matmul(a, b) result(c)
@@ -165,7 +158,6 @@ contains
     real(real32), dimension(:,:), intent(in) :: a
     class(array_type), intent(in), target :: b
     type(array_type), pointer :: c
-    type(array_type), pointer :: a_array
 
     integer :: s, i, m, k, num_samples
 
@@ -195,18 +187,30 @@ contains
     if(b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = b%is_forward
-       c%operation = 'matmul_scalar'
-       c%right_operand => b
-       c%owns_right_operand = b%is_temporary
+       call set_operation(c, 'matmul_scalar')
+       c%right_operand => canonical(b)
     end if
-    allocate(a_array)
-    a_array%is_sample_dependent = .false.
-    a_array%shape = shape(a)
-    a_array%requires_grad = .false.
-    call a_array%allocate(array_shape=[size(a,1), size(a,2), 1])
-    a_array%val(:,1) = reshape(a, [size(a,1)*size(a,2)])
-    c%left_operand => a_array
-    c%owns_left_operand = .true.
+#ifdef __INTEL_LLVM_COMPILER
+    ! IFX places the temporary from `reshape` on the stack; at benchmark
+    ! sizes that overflows a default-sized stack. Build the flattened
+    ! column-major copy on the heap instead.
+    block
+       real(real32), dimension(:,:), allocatable :: flat
+       integer :: i2, j2, idx
+       allocate(flat(size(a), 1))
+       idx = 0
+       do j2 = 1, size(a, 2)
+          do i2 = 1, size(a, 1)
+             idx = idx + 1
+             flat(idx, 1) = a(i2, j2)
+          end do
+       end do
+       c%left_operand => constant_node(b, flat)
+    end block
+#else
+    c%left_operand => constant_node(b, reshape(a, [size(a,1)*size(a,2), 1]))
+#endif
+    c%left_operand%shape = shape(a)
   end function real2d_matmul
 !-------------------------------------------------------------------------------
   function get_partial_matmul_left(this, upstream_grad) result(output)
@@ -237,7 +241,7 @@ contains
        ptr => upstream_grad .outer. this%right_operand
     end if
     this%right_operand%is_temporary = right_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
 
   end function get_partial_matmul_left
 !-------------------------------------------------------------------------------
@@ -269,7 +273,7 @@ contains
        ptr => this%left_operand .outer. upstream_grad
     end if
     this%left_operand%is_temporary = left_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
 
   end function get_partial_matmul_right
 !-------------------------------------------------------------------------------
@@ -285,7 +289,7 @@ contains
     !!   dL/dA = upstream_grad (x) right_operand  (outer product case)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j, s, m, n, num_elements, num_batches, num_rhs
@@ -296,17 +300,20 @@ contains
        m = this%right_operand%shape(1)
        n = this%right_operand%shape(2)
        if(this%right_operand%is_sample_dependent)then
-          ! Per-sample: weight matrix varies per sample.
-          ! output(:,s) = W_s * upstream_grad(:,s) where W_s = reshape(right%val(:,s), [m,n])
-          ! Equivalent to dL/dA_flat = dL/dC * B_s^T per sample.
-          ! Uses intrinsic matmul — BLAS overhead not worthwhile for per-sample vectors.
-          block
-            real(real32), dimension(m, n) :: temp
-            do s = 1, num_batches
-               temp = reshape(this%right_operand%val(:,s), [m, n])
-               output(:,s) = matmul(upstream_grad(:,s), transpose(temp))
-            end do
-          end block
+          ! Per-sample: weight matrix varies per sample; W_s(i,j) is
+          ! right_operand%val((j-1)*m + i, s), so
+          ! output(:,s) = upstream(:,s) * W_s^T.
+          do s = 1, num_batches
+             do j = 1, n
+                output(j, s) = 0.0_real32
+             end do
+             do j = 1, n
+                do i = 1, m
+                   output(j, s) = output(j, s) + upstream_grad(i, s) * &
+                        this%right_operand%val((j-1)*m + i, s)
+                end do
+             end do
+          end do
        else
           ! Non-sample-dependent: single batch operation across all samples.
           ! output(m, S) = W(m, n) * upstream_grad(n, S)
@@ -328,11 +335,19 @@ contains
                  0.0_real32, output, m)
           end block
 #else
-          block
-            real(real32), dimension(m, n) :: temp
-            temp = reshape(this%right_operand%val(:,1), [m, n])
-            output = matmul(temp, upstream_grad)
-          end block
+          ! W(i,j) is right_operand%val((j-1)*m + i, 1).
+          do s = 1, num_batches
+             do i = 1, m
+                output(i, s) = 0.0_real32
+             end do
+             do j = 1, n
+                do i = 1, m
+                   output(i, s) = output(i, s) + &
+                        this%right_operand%val((j-1)*m + i, 1) * &
+                        upstream_grad(j, s)
+                end do
+             end do
+          end do
 #endif
        end if
     else
@@ -366,7 +381,7 @@ contains
     !!   dL/dB = left_operand (x) upstream_grad  (outer product case)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, j, s, m, n, num_elements, num_batches, num_upstream
@@ -377,18 +392,21 @@ contains
        m = this%left_operand%shape(1)
        n = this%left_operand%shape(2)
        if(this%left_operand%is_sample_dependent)then
-          ! Per-sample: weight matrix varies per sample.
-          ! output(:,s) = W_s^T * upstream_grad(:,s)
-          ! where W_s = reshape(left%val(:,s), [m, n])
-          ! Mathematically: dL/dB_flat = A_s^T * dL/dC per sample.
-          ! Uses intrinsic matmul — BLAS overhead not worthwhile for per-sample vectors.
-          block
-            real(real32), dimension(m, n) :: temp
-            do s = 1, num_batches
-               temp = reshape(this%left_operand%val(:,s), [m, n])
-               output(:,s) = matmul(transpose(temp), upstream_grad(:,s))
-            end do
-          end block
+          ! Per-sample: weight matrix varies per sample; W_s(i,j) is
+          ! left_operand%val((j-1)*m + i, s), so
+          ! output(:,s) = W_s^T * upstream(:,s).
+          do s = 1, num_batches
+             do j = 1, n
+                output(j, s) = 0.0_real32
+             end do
+             do j = 1, n
+                do i = 1, m
+                   output(j, s) = output(j, s) + &
+                        this%left_operand%val((j-1)*m + i, s) * &
+                        upstream_grad(i, s)
+                end do
+             end do
+          end do
        else
           ! Non-sample-dependent: single batch operation across all samples.
           ! output(n, S) = W^T(n, m) * upstream_grad(m, S)
@@ -410,11 +428,19 @@ contains
                  0.0_real32, output, n)
           end block
 #else
-          block
-            real(real32), dimension(n, m) :: temp_t
-            temp_t = transpose(reshape(this%left_operand%val(:,1), [m, n]))
-            output = matmul(temp_t, upstream_grad)
-          end block
+          ! W(i,j) is left_operand%val((j-1)*m + i, 1).
+          do s = 1, num_batches
+             do j = 1, n
+                output(j, s) = 0.0_real32
+             end do
+             do j = 1, n
+                do i = 1, m
+                   output(j, s) = output(j, s) + &
+                        this%left_operand%val((j-1)*m + i, 1) * &
+                        upstream_grad(i, s)
+                end do
+             end do
+          end do
 #endif
        end if
     else
@@ -454,7 +480,7 @@ contains
     !! using a single SGEMM call instead of computing the full (n_elem, S) array.
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, j, s, m, n, num_elements, num_batches, num_rhs
@@ -553,7 +579,7 @@ contains
     !! using a single SGEMM call.
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, j, s, m, n, num_elements, num_batches, num_upstream
@@ -653,7 +679,7 @@ contains
 
     c => a%create_result(array_shape = [size(a%val,1), size(b%val,1), size(a%val,2)])
     ! outer product 1D array by using shape to swap dimensions
-    do concurrent(s=1:size(a%val,2))
+    do s = 1,size(a%val, 2)
        do concurrent(i=1:size(a%val,1), j=1:size(b%val,1))
           c%val(i + (j-1)*size(a%val,1),s) = a%val(i,s) * b%val(j,s)
        end do
@@ -665,11 +691,9 @@ contains
     if(a%requires_grad .or. b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'outer_product'
-       c%left_operand => a
-       c%right_operand => b
-       c%owns_left_operand = a%is_temporary
-       c%owns_right_operand = b%is_temporary
+       call set_operation(c, 'outer_product')
+       c%left_operand => canonical(a)
+       c%right_operand => canonical(b)
     end if
   end function outer_product_arrays
 !-------------------------------------------------------------------------------
@@ -689,7 +713,7 @@ contains
        ptr => matmul(upstream_grad, this%right_operand)
     end if
     this%right_operand%is_temporary = right_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_outer_product_left
 !-------------------------------------------------------------------------------
   function get_partial_outer_product_right(this, upstream_grad) result(output)
@@ -710,7 +734,7 @@ contains
        ptr => matmul(this%left_operand, upstream_grad)
     end if
     this%left_operand%is_temporary = left_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_outer_product_right
 !###############################################################################
 
@@ -732,7 +756,7 @@ contains
     end if
 
     c => a%create_result(array_shape = [1, size(a%val,2)])
-    do concurrent(s=1:size(a%val,2))
+    do s = 1,size(a%val, 2)
        c%val(1,s) = dot_product(a%val(:,s), b%val(:,s))
     end do
 
@@ -744,11 +768,9 @@ contains
     if(a%requires_grad .or. b%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. b%is_forward
-       c%operation = 'dot_product'
-       c%left_operand => a
-       c%right_operand => b
-       c%owns_left_operand = a%is_temporary
-       c%owns_right_operand = b%is_temporary
+       call set_operation(c, 'dot_product')
+       c%left_operand => canonical(a)
+       c%right_operand => canonical(b)
     end if
   end function dot_product_arrays
 !-------------------------------------------------------------------------------
@@ -768,7 +790,7 @@ contains
        ptr => upstream_grad * this%right_operand
     end if
     this%right_operand%is_temporary = right_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_dot_product_left
 !-------------------------------------------------------------------------------
   function get_partial_dot_product_right(this, upstream_grad) result(output)
@@ -787,32 +809,38 @@ contains
        ptr => upstream_grad * this%left_operand
     end if
     this%left_operand%is_temporary = left_is_temporary_local
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_dot_product_right
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_dot_product_left_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s
 
-    do concurrent(s=1:size(upstream_grad,2), i=1:size(this%right_operand%val,1))
-       output(i,s) = upstream_grad(1,s) * this%right_operand%val(i,s)
+    do s = 1,size(upstream_grad, 2)
+       !$omp simd
+       do i = 1,size(this%right_operand%val, 1)
+          output(i,s) = upstream_grad(1,s) * this%right_operand%val(i,s)
+       end do
     end do
   end subroutine get_partial_dot_product_left_val
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_dot_product_right_val(this, upstream_grad, output)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s
 
-    do concurrent(s=1:size(upstream_grad,2), i=1:size(this%left_operand%val,1))
-       output(i,s) = upstream_grad(1,s) * this%left_operand%val(i,s)
+    do s = 1,size(upstream_grad, 2)
+       !$omp simd
+       do i = 1,size(this%left_operand%val, 1)
+          output(i,s) = upstream_grad(1,s) * this%left_operand%val(i,s)
+       end do
     end do
   end subroutine get_partial_dot_product_right_val
 !###############################################################################
@@ -833,7 +861,7 @@ contains
     end if
     c => a%create_result(array_shape=[a%shape(2), a%shape(1), size(a%val,2)])
     ! transpose 1D array by using shape to swap dimensions
-    do concurrent(s=1:size(a%val,2))
+    do s = 1,size(a%val, 2)
        do concurrent(i=1:a%shape(1), j=1:a%shape(2))
           c%val( (i-1)*a%shape(2) + j, s) = a%val( (j-1)*a%shape(1) + i, s)
        end do
@@ -845,9 +873,8 @@ contains
     if(a%requires_grad) then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'transpose'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'transpose')
+       c%left_operand => canonical(a)
     end if
   end function transpose_array
 !-------------------------------------------------------------------------------
@@ -859,7 +886,7 @@ contains
     type(array_type), pointer :: ptr
 
     ptr => transpose(upstream_grad)
-    call output%assign_and_deallocate_source(ptr)
+    output = ptr
   end function get_partial_transpose_left
 ! !-------------------------------------------------------------------------------
 ! !   function get_partial_transpose_right(this, upstream_grad) result(output)
@@ -872,4 +899,55 @@ contains
 ! !   end function get_partial_transpose_right
 !###############################################################################
 
+
+!###############################################################################
+  module subroutine gemm(transa, transb, m, n, k, &
+       a, lda, b, ldb, beta, c, ldc)
+    !! Dense matrix product for real buffers: C = A*B + beta*C.
+    !!
+    !! `transa`/`transb` follow the BLAS convention. All buffers are passed as
+    !! contiguous sequences with explicit leading dimensions, so callers can
+    !! use a column of a rank-2 record without creating pointer views.
+    character(len=1), intent(in) :: transa, transb
+    integer, intent(in) :: m, n, k, lda, ldb, ldc
+    real(real32), dimension(:), intent(in), contiguous :: a, b
+    real(real32), intent(in) :: beta
+    real(real32), dimension(:), intent(inout), contiguous :: c
+
+    logical :: ta, tb
+    integer :: i, j, l, ai, bi
+    real(real32) :: acc
+
+    ta = transa == 'T' .or. transa == 't'
+    tb = transb == 'T' .or. transb == 't'
+#ifdef USE_BLAS
+    call sgemm(transa, transb, m, n, k, 1.0_real32, a, lda, &
+         b, ldb, beta, c, ldc)
+#else
+    do j = 1, n
+       do i = 1, m
+          acc = 0.0_real32
+          do l = 1, k
+             if(ta) then
+                ai = l + (i-1) * lda
+             else
+                ai = i + (l-1) * lda
+             end if
+             if(tb) then
+                bi = j + (l-1) * ldb
+             else
+                bi = l + (j-1) * ldb
+             end if
+             acc = acc + a(ai) * b(bi)
+          end do
+          if(beta == 0.0_real32) then
+             c(i + (j-1)*ldc) = acc
+          else
+             c(i + (j-1)*ldc) = beta * c(i + (j-1)*ldc) + acc
+          end if
+       end do
+    end do
+#endif
+  end subroutine gemm
+!###############################################################################
 end submodule diffstruc__operations_linalg_sub

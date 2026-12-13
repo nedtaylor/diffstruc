@@ -1,10 +1,10 @@
 name = "diffstruc"
-version = "1.1.1"
+version = "2.0.0"
 license = "MIT"
 author = "Ned Thaddeus Taylor"
 maintainer = "n.t.taylor@exeter.ac.uk"
 description = "A Fortran library for automatic differentiation"
-copyright = "Copyright 2025, diffstruc contributors"
+copyright = "Copyright 2025-2026, diffstruc contributors"
 
 [preprocess]
 [preprocess.cpp]
@@ -15,7 +15,7 @@ macros = ["USE_BLAS"]   # remove or set to [] to disable BLAS acceleration
 source-dir="src"
 
 [dependencies]
-coreutils = { git = "https://github.com/nedtaylor/coreutils" }
+coreutils = { git = "https://github.com/nedtaylor/coreutils", tag = "v0.3.0" }
 
 [fortran]
 implicit-typing = false
@@ -24,3 +24,6 @@ source-form = "free"
 
 [build]
 link=["blas", "lapack"]
+
+[install]
+library = true

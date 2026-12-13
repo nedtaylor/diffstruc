@@ -1,9 +1,11 @@
 [![MIT workflow](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/license/mit/ "View MIT license")
 [![Latest Release](https://img.shields.io/github/v/release/nedtaylor/diffstruc?sort=semver)](https://github.com/nedtaylor/diffstruc/releases "View on GitHub")
 [![Documentation Status](https://readthedocs.org/projects/diffstruc/badge/?version=latest)](https://diffstruc.readthedocs.io/en/latest/?badge=latest "diffstruc ReadTheDocs")
-[![FPM](https://img.shields.io/badge/fpm-0.12.0-purple)](https://github.com/fortran-lang/fpm "View Fortran Package Manager")
-[![GCC compatibility](https://img.shields.io/badge/gcc-15.2.0-green)](https://gcc.gnu.org/gcc-15/ "View GCC")
-[![IFX compatibility](https://img.shields.io/badge/ifx-2025.2.0-green)](https://www.intel.com/content/www/us/en/developer/tools/oneapi/fortran-compiler.html "View ifx")
+[![FPM](https://img.shields.io/badge/fpm-0.13--0.14-purple)](https://github.com/fortran-lang/fpm "View Fortran Package Manager")
+[![CMAKE](https://img.shields.io/badge/cmake-3.17--4.1-red)](https://github.com/Kitware/CMake/releases/ "View cmake")
+[![GCC compatibility](https://img.shields.io/badge/gcc-15.2.0--16.2.0-green)](https://gcc.gnu.org/gcc-13/ "View GCC")
+[![Flang](https://img.shields.io/badge/flang-22--23-blue)](https://flang.llvm.org/ "View Flang")
+[![IFX compatibility](https://img.shields.io/badge/ifx-2025.2.0-lightblue)](https://www.intel.com/content/www/us/en/developer/tools/oneapi/fortran-compiler.html "View ifx")
 
 # diffstruc
 
@@ -49,14 +51,16 @@ Use the following commands to get started:
 
 The library has the following dependencies
 - A Fortran compiler (compatible with Fortran 2018 or later)
-- [fpm](https://github.com/fortran-lang/fpm)
+- [fpm](https://github.com/fortran-lang/fpm) or [CMake](https://cmake.org/) for building the library
 
 The library has been developed and tested using the following compilers:
-- gfortran -- gcc 14.3.0, 15.2.0
+- gfortran -- gcc 14.3.0, 15.2.0, 16.2.0
 - ifx -- ifx 2025.2.0
-- flang -- flang 22.1.1
+- flang -- flang 22.1.1, 23.1.7
 
-> **_NOTE:_** diffstruc is known to be incompatible with all versions of the gfortran compiler below `14.3.0` due to issues with the calling of the `final` procedure of `array_type`.
+> **_NOTE:_** `array_type` has no finaliser, so the compiler limitation that
+> affected older gfortran versions might no longer apply (not verified).
+> The library is tested with the compilers listed above.
 
 
 
@@ -78,28 +82,114 @@ To check whether diffstruc has installed correctly and that the compilation work
 
 This runs a set of test programs (found within the test/ directory) to ensure the expected output occurs when layers and networks are set up.
 
+### Context-owned arrays
 
-Known issues
-------------
+`array_type` is a lightweight, non-owning handle to an array node. All autodiff
+state -- node records, values, gradients and forward-mode seeds -- belongs to
+an `array_context_type`. A handle carries the id of its node, the context
+generation it was bound in, views of the context-owned value, gradient and
+operand data, and copies of the small metadata arrays (shape, indices, mask and
+directions) taken when it is bound. Copying a handle therefore never copies or
+frees value storage, and no destructor, finaliser or reference count is needed.
 
-#### Compiler note: bracketed expressions and temporaries
+```fortran
+use diffstruc, only: real32, array_type
 
-> **_WARNING:_** When chaining overloaded operators on `array_type`, expressions that use brackets to group intermediate results may cause compiler-generated temporaries to be created. For example:
->
-> ```fortran
-> y => (w * x)**2
-> ```
->
-> This pattern works correctly with **gfortran**, but can behave incorrectly with **flang** because the temporary result produced by `(w * x)` may not propagate the `is_temporary` flag correctly through the chained operator call, leading to incorrect gradient computation or memory issues.
->
-> The recommended safe pattern is to store intermediate results explicitly:
->
-> ```fortran
-> tmp => w * x
-> y => tmp**2
-> ```
->
-> This avoids reliance on compiler-specific handling of temporaries in operator-overloaded expressions and is the portable approach across all supported compilers.
+type(array_type) :: x
+type(array_type), pointer :: f
+
+call x%allocate(array_shape=[2, 1])
+x%val(:, 1) = [1.0_real32, 2.0_real32]
+call x%set_requires_grad(.true.)
+
+f => x**2 + x
+call f%grad_reverse()
+print *, x%grad%val(:, 1)     ! 3.0, 5.0
+call f%nullify_graph()        ! releases the expression nodes
+```
+
+Semantics:
+
+- Assignment (`f = expr`) binds the handle to the expression's node: no value
+  storage is copied and both handles view the same values. Assigning into a
+  handle that is already bound (for instance the target of a pointer) copies
+  the values into that handle's existing record.
+- `allocate`, `set`, `extract`, `flatten` and the arithmetic operators all work
+  on the context-owned storage; `%val` is a view of it.
+- `nullify_graph` releases the operand and gradient records of an expression.
+  Root variables (nodes marked `requires_grad` with no operands) are kept, so
+  they can be reused to build the next expression. Other nodes are released and
+  any handle that still refers to them is detected as stale.
+- The `reset_graph()` method only touches gradients: variable gradients are
+  zeroed and transient gradient records are released. The old
+  `grad_reverse(reset_graph=...)` argument has been removed; call
+  `grad_reverse()` instead. Each reverse pass overwrites the gradients it
+  reaches on its first contribution.
+- `deallocate` returns that handle's node storage to its context and unbinds
+  the handle; calling it after `nullify_graph` is a harmless no-op. It never
+  releases the whole context: use `reset_default_context()`, or
+  `reset_context(ctx)` for a named context.
+- The context bumps a generation counter on reset. A handle bound before the
+  reset is rejected with a diagnostic instead of being dereferenced, and a
+  handle that was never bound is rejected the same way.
+
+The global context is `default_context`; `set_default_context` installs another
+one and `reset_default_context` releases all of its memory. The memory model is
+single-owner with checkpoint/rollback: `checkpoint_context` marks a point and
+`rollback_context` releases every node created after it in bulk, without
+invalidating records created before it.
+
+The legacy ownership members (`owns_left_operand`, `owns_right_operand`,
+`owns_gradient`, `fix_pointer`) and the type finaliser have been removed.
+See `docs/source/porting.rst` for the migration checklist and the verification
+notes.
+Expression temporaries are released by `nullify_graph` or by a context reset.
+`assign_and_deallocate_source` copies its source into a record of its own and
+releases the source node when the source is a disposable temporary.
+
+Allocation takes the flags as keywords, so they never have to be set before
+the handle is bound, and `source=` accepts any value with the same number of
+elements:
+
+```fortran
+call w%allocate(array_shape=[rows, cols, 1], source=matrix, &
+     sample_dependent=.false., temporary=.false.)
+```
+
+### Parallelism
+
+The library keeps no mutable module state; every registry, pool, counter and
+pass tag lives in a context, and `default_context` is `!$omp threadprivate`.
+That makes three patterns safe: single-threaded use (unchanged), OpenMP inside
+a graph (`-fopenmp`, size-thresholded, bit-identical results), and several
+independent graphs on several threads (one context per thread). See
+`docs/source/parallelism.rst`.
+
+### Hyperbolic tangent: accuracy versus speed
+
+Two operations are provided:
+
+| Operation | Kernel | Accuracy vs libm `tanhf` | Speed |
+|---|---|---|---|
+| `tanh(x)` | libm `tanhf` | bit-identical | 1x |
+| `tanhf(x)` | [7/6] Pade approximation | max abs. error 8.5e-5 | about 10x on the kernel |
+
+`tanh` is the default inside the library (`tanh_array`) and reproduces the
+reference results exactly. `tanhf` is the vectorised approximation used by
+several libraries for neural-network training (the same [7/6] Pade form as
+Eigen's `fast_tanh` for `float`); it is bounded by +/-1, has no NaNs, and its
+maximum absolute error on [-9, 9] is 8.5e-5, i.e. about three digits below
+real32's 1e-7 relative precision scale. Both operations produce the same graph
+structure and use the same partial derivative (`1 - tanh(x)^2`), so they can be
+swapped freely.
+
+```fortran
+f => tanh(x)     ! accurate, bit-identical to the reference implementation
+g => tanhf(x)    ! fast approximation, same API and gradients
+```
+
+`test/test_tanh.f90` checks both the accuracy of `tanhf` against `tanh` and
+that their gradients agree.
 
 API documentation
 -----------------
