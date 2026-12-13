@@ -3,9 +3,9 @@
 [![Documentation Status](https://readthedocs.org/projects/diffstruc/badge/?version=latest)](https://diffstruc.readthedocs.io/en/latest/?badge=latest "diffstruc ReadTheDocs")
 [![FPM](https://img.shields.io/badge/fpm-0.13--0.14-purple)](https://github.com/fortran-lang/fpm "View Fortran Package Manager")
 [![CMAKE](https://img.shields.io/badge/cmake-3.17--4.1-red)](https://github.com/Kitware/CMake/releases/ "View cmake")
-[![GCC compatibility](https://img.shields.io/badge/gcc-15.2.0--16.2.0-green)](https://gcc.gnu.org/gcc-13/ "View GCC")
-[![Flang](https://img.shields.io/badge/flang-22--23-blue)](https://flang.llvm.org/ "View Flang")
-[![GCC compatibility](https://img.shields.io/badge/ifx-2025--2026-06244d)](https://gcc.gnu.org/gcc-13/ "View ifx")
+[![GCC](https://img.shields.io/badge/gcc-15--16-green)](https://gcc.gnu.org/ "View GCC")
+[![Flang](https://img.shields.io/badge/flang-22--23-14576f)](https://flang.llvm.org/ "View Flang")
+[![ifx](https://img.shields.io/badge/ifx-2025--2026-06244d)](https://www.intel.com/content/www/us/en/developer/tools/oneapi/fortran-compiler.html "View ifx")
 
 # diffstruc
 
